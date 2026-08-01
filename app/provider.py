@@ -1,0 +1,81 @@
+import logging
+import httpx
+from app.config import get_settings
+
+logger = logging.getLogger("baikal.provider")
+
+
+class LLMConfigError(Exception):
+    """LLM 설정 오류"""
+    pass
+
+
+class LLMTimeoutError(Exception):
+    """LLM 응답 타임아웃"""
+    pass
+
+
+class LLMProviderError(Exception):
+    """LLM 외부 API 오류"""
+    pass
+
+
+class OpenAIProvider:
+    def __init__(self):
+        settings = get_settings()
+        if not settings.LLM_API_KEY:
+            raise LLMConfigError("LLM_API_KEY가 설정되지 않았습니다.")
+        self._api_key = settings.LLM_API_KEY
+        self._model = settings.LLM_MODEL or "gpt-4o-mini"
+        self._base_url = settings.LLM_BASE_URL or "https://api.openai.com/v1"
+        self._timeout = settings.LLM_TIMEOUT
+
+    async def generate(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.2,
+    ) -> str:
+        headers = {
+            "Authorization": f"Bearer {self._api_key}",
+            "Content-Type": "application/json",
+        }
+        payload = {
+            "model": self._model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": temperature,
+        }
+        url = f"{self._base_url.rstrip('/')}/chat/completions"
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout) as client:
+                response = await client.post(url, headers=headers, json=payload)
+                response.raise_for_status()
+                data = response.json()
+                return data["choices"][0]["message"]["content"]
+        except httpx.TimeoutException:
+            logger.warning("LLM 요청 타임아웃")
+            raise LLMTimeoutError("LLM 응답 시간이 초과되었습니다.")
+        except httpx.HTTPStatusError as e:
+            logger.warning(f"LLM API HTTP 오류: {e.response.status_code}")
+            raise LLMProviderError(f"LLM API 오류 (HTTP {e.response.status_code})")
+        except Exception as e:
+            logger.warning(f"LLM 호출 오류: {type(e).__name__}")
+            raise LLMProviderError("LLM API 호출 중 오류가 발생했습니다.")
+
+    @property
+    def model_name(self) -> str:
+        return self._model
+
+    @property
+    def provider_name(self) -> str:
+        return "openai"
+
+
+def get_provider() -> OpenAIProvider:
+    settings = get_settings()
+    if not settings.LLM_API_KEY:
+        raise LLMConfigError("LLM_API_KEY가 설정되지 않았습니다.")
+    return OpenAIProvider()

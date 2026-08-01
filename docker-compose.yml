@@ -1,0 +1,16 @@
+services:
+  baikal-ai:
+    build: .
+    image: baikal-ai:phase1
+    container_name: baikal-ai
+    ports:
+      - "8001:8000"
+    env_file:
+      - .env
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3

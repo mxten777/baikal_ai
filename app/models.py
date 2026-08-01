@@ -1,0 +1,81 @@
+from typing import Any, Optional
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+
+
+# ─── Request Models ─────────────────────────────────────────────────────────
+
+class ContentRequest(BaseModel):
+    topic: str = Field(..., min_length=1, max_length=500)
+    purpose: str = Field(..., min_length=1, max_length=500)
+    audience: Optional[str] = Field(None, max_length=200)
+    tone: Optional[str] = Field(None, max_length=200)
+    keywords: Optional[list[str]] = Field(None, max_length=20)
+    max_length: Optional[int] = Field(None, ge=100, le=5000)
+
+
+class SummaryRequest(BaseModel):
+    text: str = Field(..., min_length=20, max_length=20000)
+    max_sentences: Optional[int] = Field(None, ge=1, le=20)
+    style: Optional[str] = Field(None, max_length=200)
+
+
+class ClassifyRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=5000)
+    categories: list[str] = Field(..., min_length=2, max_length=20)
+
+    @field_validator("categories")
+    @classmethod
+    def validate_categories(cls, v: list[str]) -> list[str]:
+        stripped = [c.strip() for c in v if c.strip()]
+        unique = list(dict.fromkeys(stripped))
+        if len(unique) < 2:
+            raise ValueError("categories는 고유한 값 2개 이상이어야 합니다.")
+        return unique
+
+
+class InquiryRequest(BaseModel):
+    message: str = Field(..., min_length=5, max_length=5000)
+    name: Optional[str] = Field(None, max_length=100)
+    email: Optional[EmailStr] = None
+
+
+# ─── Response Models ─────────────────────────────────────────────────────────
+
+class MetaInfo(BaseModel):
+    request_id: str
+    provider: Optional[str] = None
+    model: Optional[str] = None
+
+
+class SuccessResponse(BaseModel):
+    success: bool = True
+    data: Any
+    meta: MetaInfo
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+
+
+class ErrorResponse(BaseModel):
+    success: bool = False
+    error: ErrorDetail
+    meta: MetaInfo
+
+
+# ─── LLM Structured Output ───────────────────────────────────────────────────
+
+class ClassifyResult(BaseModel):
+    category: str
+    confidence: float = Field(..., ge=0.0, le=1.0)
+    reason: str
+
+
+class InquiryResult(BaseModel):
+    inquiry_type: str
+    summary: str
+    intent: str
+    urgency: str = Field(..., pattern="^(low|normal|high)$")
+    sentiment: str = Field(..., pattern="^(positive|neutral|negative)$")
+    recommended_action: str

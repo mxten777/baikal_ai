@@ -1,0 +1,116 @@
+import json
+import logging
+from app.models import (
+    ContentRequest, SummaryRequest, ClassifyRequest, InquiryRequest,
+    ClassifyResult, InquiryResult,
+)
+from app.provider import OpenAIProvider
+
+logger = logging.getLogger("baikal.services")
+
+
+async def generate_content(req: ContentRequest, provider: OpenAIProvider) -> str:
+    keywords_str = ", ".join(req.keywords) if req.keywords else "없음"
+    max_len_str = f"{req.max_length}자 이내" if req.max_length else "제한 없음"
+
+    system_prompt = (
+        "당신은 전문 콘텐츠 작성 어시스턴트입니다. "
+        "요청된 조건에 맞게 자연스럽고 완성도 높은 글을 작성합니다."
+    )
+    user_prompt = (
+        f"주제: {req.topic}\n"
+        f"목적: {req.purpose}\n"
+        f"대상 독자: {req.audience or '일반 독자'}\n"
+        f"톤앤매너: {req.tone or '자연스럽게'}\n"
+        f"키워드 포함: {keywords_str}\n"
+        f"분량: {max_len_str}\n\n"
+        "위 조건에 맞는 완성된 콘텐츠를 작성해 주세요."
+    )
+    return await provider.generate(system_prompt, user_prompt, temperature=0.7)
+
+
+async def summarize_text(req: SummaryRequest, provider: OpenAIProvider) -> str:
+    sentences_str = f"{req.max_sentences}문장 이내로" if req.max_sentences else "적절하게"
+    style_str = req.style or "핵심 위주"
+
+    system_prompt = (
+        "당신은 전문 요약 어시스턴트입니다. "
+        "원문의 핵심 내용을 간결하고 명확하게 요약합니다."
+    )
+    user_prompt = (
+        f"다음 텍스트를 {sentences_str} {style_str} 요약해 주세요.\n\n"
+        f"[원문]\n{req.text}"
+    )
+    return await provider.generate(system_prompt, user_prompt, temperature=0.2)
+
+
+async def classify_text(req: ClassifyRequest, provider: OpenAIProvider) -> ClassifyResult:
+    categories_str = ", ".join(req.categories)
+    system_prompt = (
+        "당신은 텍스트 분류 전문가입니다. "
+        "주어진 텍스트를 분석하여 반드시 제공된 카테고리 중 하나로 분류하고, "
+        "다음 JSON 형식으로만 응답합니다:\n"
+        '{"category": "카테고리명", "confidence": 0.95, "reason": "분류 근거"}\n'
+        "category는 반드시 제공된 목록 중 하나여야 합니다. "
+        "confidence는 0.0에서 1.0 사이 숫자입니다."
+    )
+    user_prompt = (
+        f"분류 카테고리: {categories_str}\n\n"
+        f"분류할 텍스트:\n{req.text}"
+    )
+    raw = await provider.generate(system_prompt, user_prompt, temperature=0.1)
+
+    try:
+        # JSON 블록 추출
+        raw = raw.strip()
+        if "```" in raw:
+            raw = raw.split("```")[1]
+            if raw.startswith("json"):
+                raw = raw[4:]
+        data = json.loads(raw.strip())
+        result = ClassifyResult(**data)
+        # 반환된 category가 요청 목록 내에 있는지 검증
+        if result.category not in req.categories:
+            logger.warning(f"LLM이 허용되지 않은 category 반환: {result.category}")
+            result.category = req.categories[0]
+        return result
+    except (json.JSONDecodeError, ValueError, KeyError) as e:
+        logger.warning(f"LLM JSON 파싱 실패: {e}")
+        from app.provider import LLMProviderError
+        raise LLMProviderError("LLM이 유효하지 않은 분류 응답을 반환했습니다.")
+
+
+async def analyze_inquiry(req: InquiryRequest, provider: OpenAIProvider) -> InquiryResult:
+    system_prompt = (
+        "당신은 고객 문의 분석 전문가입니다. "
+        "문의 내용을 분석하여 다음 JSON 형식으로만 응답합니다:\n"
+        "{\n"
+        '  "inquiry_type": "문의 유형",\n'
+        '  "summary": "문의 내용 요약",\n'
+        '  "intent": "문의자의 의도",\n'
+        '  "urgency": "low|normal|high",\n'
+        '  "sentiment": "positive|neutral|negative",\n'
+        '  "recommended_action": "권장 대응 방법"\n'
+        "}\n"
+        "urgency는 low, normal, high 중 하나입니다. "
+        "sentiment는 positive, neutral, negative 중 하나입니다."
+    )
+    name_str = f"이름: {req.name}\n" if req.name else ""
+    user_prompt = (
+        f"{name_str}"
+        f"문의 내용:\n{req.message}"
+    )
+    raw = await provider.generate(system_prompt, user_prompt, temperature=0.1)
+
+    try:
+        raw = raw.strip()
+        if "```" in raw:
+            raw = raw.split("```")[1]
+            if raw.startswith("json"):
+                raw = raw[4:]
+        data = json.loads(raw.strip())
+        return InquiryResult(**data)
+    except (json.JSONDecodeError, ValueError, KeyError) as e:
+        logger.warning(f"LLM JSON 파싱 실패: {e}")
+        from app.provider import LLMProviderError
+        raise LLMProviderError("LLM이 유효하지 않은 문의 분석 응답을 반환했습니다.")
