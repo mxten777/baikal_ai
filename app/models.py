@@ -1,6 +1,7 @@
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
+MarketingChannel = Literal["instagram", "threads", "naver_blog"]
 
 # ─── Request Models ─────────────────────────────────────────────────────────
 
@@ -11,6 +12,8 @@ class ContentRequest(BaseModel):
     tone: Optional[str] = Field(None, max_length=200)
     keywords: Optional[list[str]] = Field(None, max_length=20)
     max_length: Optional[int] = Field(None, ge=100, le=5000)
+    # 채널 지정 시 채널별 프롬프트·기본 길이 적용; 없으면 기존 동작
+    channel: Optional[MarketingChannel] = None
 
 
 class SummaryRequest(BaseModel):

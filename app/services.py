@@ -9,13 +9,34 @@ from app.provider import OpenAIProvider
 logger = logging.getLogger("baikal.services")
 
 
+_CHANNEL_DEFAULTS: dict = {
+    "instagram": {
+        "max_length": 300,
+        "format_instruction": "해시태그 5개를 본문 끝에 포함하고 줄바꿈을 활용하여 가독성 높게 작성합니다.",
+    },
+    "threads": {
+        "max_length": 500,
+        "format_instruction": "대화체로 자연스럽게 작성하며 해시태그는 2개 이내로 제한합니다.",
+    },
+    "naver_blog": {
+        "max_length": 1500,
+        "format_instruction": "소제목(##)을 2~3개 포함하고 SEO 키워드를 자연스럽게 삽입합니다.",
+    },
+}
+
+
 async def generate_content(req: ContentRequest, provider: OpenAIProvider) -> str:
     keywords_str = ", ".join(req.keywords) if req.keywords else "없음"
-    max_len_str = f"{req.max_length}자 이내" if req.max_length else "제한 없음"
 
+    channel_defaults = _CHANNEL_DEFAULTS.get(req.channel or "", {})
+    effective_max_length = req.max_length or channel_defaults.get("max_length")
+    max_len_str = f"{effective_max_length}자 이내" if effective_max_length else "제한 없음"
+
+    channel_instruction = channel_defaults.get("format_instruction", "")
     system_prompt = (
         "당신은 전문 콘텐츠 작성 어시스턴트입니다. "
         "요청된 조건에 맞게 자연스럽고 완성도 높은 글을 작성합니다."
+        + (f" {channel_instruction}" if channel_instruction else "")
     )
     user_prompt = (
         f"주제: {req.topic}\n"
