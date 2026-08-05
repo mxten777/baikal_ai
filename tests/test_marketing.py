@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services import _CHANNEL_DEFAULTS, generate_content
 from app.models import ContentRequest
+from app.provider import LLMProviderError
 
 TEST_API_KEY = os.environ["API_KEY"]
 HEADERS = {"X-API-Key": TEST_API_KEY}
@@ -130,3 +131,96 @@ def test_response_structure_unchanged_with_channel():
     assert body["success"] is True
     assert "content" in body["data"]
     assert "request_id" in body["meta"]
+
+
+# =============================================================================
+# /marketing/generate 전용 테스트
+# =============================================================================
+
+MARKETING_URL = "/marketing/generate"
+_VALID_PAYLOAD = {
+    "source_content": "바이칼시스템즈는 AI 기반 소프트웨어 개발 전문 기업입니다.",
+    "channel": "instagram",
+}
+
+
+# 1. API Key 없음 → 인증 실패
+def test_marketing_no_api_key():
+    resp = client.post(MARKETING_URL, json=_VALID_PAYLOAD)
+    assert resp.status_code == 401
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error"]["code"] == "UNAUTHORIZED"
+
+
+# 2. 잘못된 API Key → 인증 실패
+def test_marketing_wrong_api_key():
+    resp = client.post(MARKETING_URL, json=_VALID_PAYLOAD, headers={"X-API-Key": "wrong"})
+    assert resp.status_code == 401
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error"]["code"] == "UNAUTHORIZED"
+
+
+# 3. source_content 없음 → 422
+def test_marketing_missing_source_content():
+    resp = client.post(MARKETING_URL, json={"channel": "instagram"}, headers=HEADERS)
+    assert resp.status_code == 422
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+
+
+# 4. 지원하지 않는 channel → 422 (Pydantic Literal 검증)
+def test_marketing_invalid_channel():
+    resp = client.post(
+        MARKETING_URL,
+        json={"source_content": "테스트", "channel": "twitter"},
+        headers=HEADERS,
+    )
+    assert resp.status_code == 422
+    body = resp.json()
+    assert body["success"] is False
+
+
+# 5. 정상 요청 → 200, success/content/channel 포함
+def test_marketing_success():
+    with patch("app.main.get_provider", return_value=_mock_provider("인스타그램 본문 생성 결과")):
+        resp = client.post(MARKETING_URL, json=_VALID_PAYLOAD, headers=HEADERS)
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["success"] is True
+    assert body["content"] == "인스타그램 본문 생성 결과"
+    assert body["channel"] == "instagram"
+    assert "metadata" in body
+    assert body["metadata"]["brand"] == "BAIKAL"
+    assert body["metadata"]["language"] == "ko"
+
+
+# 6. Provider 실패 → 502
+def test_marketing_provider_error():
+    mock_p = _mock_provider()
+    mock_p.generate = AsyncMock(side_effect=LLMProviderError("외부 API 오류"))
+    with patch("app.main.get_provider", return_value=mock_p):
+        resp = client.post(MARKETING_URL, json=_VALID_PAYLOAD, headers=HEADERS)
+    assert resp.status_code == 502
+    body = resp.json()
+    assert body["error"]["code"] == "LLM_PROVIDER_ERROR"
+
+
+# 7. 응답에 success / content / channel 포함
+def test_marketing_response_fields():
+    with patch("app.main.get_provider", return_value=_mock_provider("스레드 본문")):
+        resp = client.post(
+            MARKETING_URL,
+            json={"source_content": "원본 텍스트", "channel": "threads", "brand": "BAIKAL_TEST", "language": "en"},
+            headers=HEADERS,
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "success" in body
+    assert "content" in body
+    assert "channel" in body
+    assert body["channel"] == "threads"
+    assert body["metadata"]["brand"] == "BAIKAL_TEST"
+    assert body["metadata"]["language"] == "en"

@@ -82,3 +82,20 @@ class InquiryResult(BaseModel):
     urgency: str = Field(..., pattern="^(low|normal|high)$")
     sentiment: str = Field(..., pattern="^(positive|neutral|negative)$")
     recommended_action: str
+
+
+# ─── Marketing ───────────────────────────────────────────────────────────────
+
+class MarketingRequest(BaseModel):
+    source_content: str = Field(..., min_length=1, max_length=10000)
+    channel: MarketingChannel
+    purpose: str = Field(default="promotion", max_length=200)
+    tone: str = Field(default="professional", max_length=200)
+    language: str = Field(default="ko", max_length=10)
+    brand: str = Field(default="BAIKAL", max_length=100)
+    additional_instruction: str = Field(default="", max_length=1000)
+
+
+class MarketingMetadata(BaseModel):
+    brand: str
+    language: str

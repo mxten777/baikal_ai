@@ -2,7 +2,7 @@ import json
 import logging
 from app.models import (
     ContentRequest, SummaryRequest, ClassifyRequest, InquiryRequest,
-    ClassifyResult, InquiryResult,
+    ClassifyResult, InquiryResult, MarketingRequest,
 )
 from app.provider import OpenAIProvider
 
@@ -99,6 +99,47 @@ async def classify_text(req: ClassifyRequest, provider: OpenAIProvider) -> Class
         logger.warning(f"LLM JSON 파싱 실패: {e}")
         from app.provider import LLMProviderError
         raise LLMProviderError("LLM이 유효하지 않은 분류 응답을 반환했습니다.")
+
+
+_MARKETING_CHANNEL_RULES: dict[str, str] = {
+    "instagram": (
+        "- 짧고 읽기 쉬운 문단으로 구성한다.\n"
+        "- 첫 문장에 독자의 관심을 끄는 Hook을 넣는다.\n"
+        "- 과장되거나 사실과 다른 표현을 쓰지 않는다.\n"
+        "- 관련 해시태그를 포함하되 5개를 초과하지 않는다."
+    ),
+    "threads": (
+        "- 대화체로 자연스럽게 작성한다.\n"
+        "- 짧은 문단 구조로 핵심 의견을 앞에 배치한다.\n"
+        "- 불필요한 광고 문구를 최소화한다.\n"
+        "- 해시태그는 2개 이내로 제한한다."
+    ),
+    "naver_blog": (
+        "- 제목, 도입부, 본문 소제목(##), 마무리 CTA 순서로 작성한다.\n"
+        "- 검색을 고려한 핵심어를 자연스럽게 삽입한다.\n"
+        "- 키워드 반복 남용을 금지한다.\n"
+        "- Markdown 서식을 사용한다."
+    ),
+}
+
+
+async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProvider) -> str:
+    channel_rules = _MARKETING_CHANNEL_RULES.get(req.channel, "")
+    system_prompt = (
+        "당신은 브랜드 마케팅 콘텐츠 에디터다.\n"
+        "주어진 원본 내용을 사실과 의미를 왜곡하지 않고 "
+        "선택한 채널에 적합한 콘텐츠로 변환한다.\n\n"
+        f"브랜드: {req.brand}\n"
+        f"채널: {req.channel}\n"
+        f"목적: {req.purpose}\n"
+        f"톤: {req.tone}\n"
+        f"언어: {req.language}\n\n"
+        f"채널 규칙:\n{channel_rules}"
+    )
+    user_prompt = f"원본:\n{req.source_content}"
+    if req.additional_instruction:
+        user_prompt += f"\n\n추가 지시:\n{req.additional_instruction}"
+    return await provider.generate(system_prompt, user_prompt, temperature=0.7)
 
 
 async def analyze_inquiry(req: InquiryRequest, provider: OpenAIProvider) -> InquiryResult:
