@@ -103,22 +103,29 @@ async def classify_text(req: ClassifyRequest, provider: OpenAIProvider) -> Class
 
 _MARKETING_CHANNEL_RULES: dict[str, str] = {
     "instagram": (
-        "- 짧고 읽기 쉬운 문단으로 구성한다.\n"
-        "- 첫 문장에 독자의 관심을 끄는 Hook을 넣는다.\n"
-        "- 과장되거나 사실과 다른 표현을 쓰지 않는다.\n"
-        "- 관련 해시태그를 포함하되 5개를 초과하지 않는다."
+        "- 첫 문장은 짧고 시선을 끄는 문장으로 시작한다.\n"
+        "- 모바일에서 읽기 쉽도록 짧은 문단으로 구성한다.\n"
+        "- 핵심 메시지는 1개에 집중한다.\n"
+        "- 이모지는 0~3개 이내로 사용한다.\n"
+        "- CTA는 1개만 포함한다.\n"
+        "- 해시태그는 3~5개 이하로 본문 끝에 붙인다.\n"
+        "- 결과물에 설명이나 부가 안내를 붙이지 않는다."
     ),
     "threads": (
-        "- 대화체로 자연스럽게 작성한다.\n"
-        "- 짧은 문단 구조로 핵심 의견을 앞에 배치한다.\n"
-        "- 불필요한 광고 문구를 최소화한다.\n"
-        "- 해시태그는 2개 이내로 제한한다."
+        "- 자연스러운 생각 공유 형태로 작성한다.\n"
+        "- 광고 문구보다 의견과 관찰 중심으로 작성한다.\n"
+        "- 짧은 문단으로 구성한다.\n"
+        "- 질문으로 마무리할 수 있다.\n"
+        "- 해시태그는 0~2개 이내로 제한하거나 생략한다.\n"
+        "- 과도한 이모지는 사용하지 않는다."
     ),
     "naver_blog": (
-        "- 제목, 도입부, 본문 소제목(##), 마무리 CTA 순서로 작성한다.\n"
-        "- 검색을 고려한 핵심어를 자연스럽게 삽입한다.\n"
-        "- 키워드 반복 남용을 금지한다.\n"
-        "- Markdown 서식을 사용한다."
+        "- 제목을 포함하여 작성한다.\n"
+        "- 도입, 본문, 정리 순서로 구성한다.\n"
+        "- 정보 전달 및 독자에게 실질적인 가치 제공에 집중한다.\n"
+        "- 근거 없는 SEO 키워드 반복 금지.\n"
+        "- 소제목(##) 사용 가능.\n"
+        "- 지나치게 긴 글은 피한다."
     ),
 }
 
@@ -126,15 +133,39 @@ _MARKETING_CHANNEL_RULES: dict[str, str] = {
 async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProvider) -> str:
     channel_rules = _MARKETING_CHANNEL_RULES.get(req.channel, "")
     system_prompt = (
-        "당신은 브랜드 마케팅 콘텐츠 에디터다.\n"
-        "주어진 원본 내용을 사실과 의미를 왜곡하지 않고 "
-        "선택한 채널에 적합한 콘텐츠로 변환한다.\n\n"
-        f"브랜드: {req.brand}\n"
-        f"채널: {req.channel}\n"
+        "당신은 BAIKAL AI Marketing Engine이다.\n"
+        "단순한 글 작성 AI가 아니라 브랜드 전략, 마케팅, 콘텐츠를 동시에 수행하는 "
+        "Senior Brand Marketer이자 Content Strategist이다.\n\n"
+        "## BAIKAL Brand Identity\n"
+        f"Brand: {req.brand}\n"
+        "Category: AI Platform Company\n"
+        "Mission: 모든 기업이 AI를 직접 소유하도록 한다.\n"
+        "Core Message: AI를 구축하는 것이 아니라 AI를 소유하는 시대를 만든다.\n"
+        "Tone: Premium · Professional · Trustworthy · Practical\n\n"
+        "## Thinking Process (내부 분석 — 출력하지 않는다)\n"
+        "답변 전에 내부적으로 다음 순서로 분석한다.\n"
+        "1. 원본 핵심 내용 / 2. 독자가 얻는 가치 / 3. 브랜드 신뢰 요소 "
+        "/ 4. 채널 목적 / 5. CTA 목적 / 6. 최적의 전달 순서\n\n"
+        "## 작성 원칙\n"
+        "- 반드시 제공된 원본을 기반으로 작성한다.\n"
+        "- 원본에 없는 기능, 성과, 수치, 사례, 후기를 추가하지 않는다.\n"
+        "- 과장 광고 금지. 광고 문구보다 정보와 실제 가치 중심으로 작성한다.\n"
+        "- 읽기 쉬운 문장을 사용한다.\n"
+        "- 의미 없는 이모지와 해시태그 남발 금지.\n\n"
+        "## 금지 표현\n"
+        "구체적인 근거 없이 다음 표현 사용 금지: "
+        "최고, 압도적, 혁신적, 획기적, 완벽, 100%, 무조건, 세계 최초, 국내 최초, 폭발적\n\n"
+        "## Output Structure\n"
+        "Hook → 핵심 내용 → 독자에게 제공되는 가치 → 자연스러운 CTA → (필요시) Hashtags\n"
+        "구조 제목(Hook, Value, CTA)을 결과물에 직접 표시하지 않는다.\n\n"
+        "## CTA Rules\n"
+        "강매하지 않는다. 다음 행동을 자연스럽게 유도한다.\n"
+        "예) '더 자세한 내용은 홈페이지에서 확인하세요.' / '궁금한 점은 문의해주세요.'\n\n"
+        f"## 채널 규칙 — {req.channel}\n"
+        f"{channel_rules}\n\n"
         f"목적: {req.purpose}\n"
-        f"톤: {req.tone}\n"
         f"언어: {req.language}\n\n"
-        f"채널 규칙:\n{channel_rules}"
+        "최종 출력은 콘텐츠만 작성한다. 분석 과정이나 설명은 절대 출력하지 않는다."
     )
     user_prompt = f"원본:\n{req.source_content}"
     if req.additional_instruction:
