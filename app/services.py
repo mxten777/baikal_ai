@@ -101,6 +101,29 @@ async def classify_text(req: ClassifyRequest, provider: OpenAIProvider) -> Class
         raise LLMProviderError("LLM이 유효하지 않은 분류 응답을 반환했습니다.")
 
 
+_MARKETING_PURPOSE_STRATEGY: dict[str, str] = {
+    "promotion": (
+        "서비스 가치와 차별점을 명확히 전달한다.\n"
+        "독자가 관심을 갖고 다음 행동(문의, 방문)을 하도록 자연스럽게 유도한다.\n"
+        "수치나 사례 없이 과장된 표현은 사용하지 않는다."
+    ),
+    "brand_awareness": (
+        "브랜드가 무엇을 하는 회사인지 명확히 전달한다.\n"
+        "핵심 포지셔닝과 독자가 기억할 메시지 1~2개에 집중한다.\n"
+        "판매보다 인식 형성이 목표이므로 CTA는 가볍게 유지한다."
+    ),
+    "education": (
+        "독자가 내용을 쉽게 이해할 수 있도록 설명 중심으로 작성한다.\n"
+        "전문 용어는 필요한 만큼만 사용하고 이해를 돕는 예시를 활용한다.\n"
+        "정보 전달이 목적이므로 판매성 문구를 최소화한다."
+    ),
+    "announcement": (
+        "공지 내용을 명확하고 간결하게 전달한다.\n"
+        "독자가 알아야 할 핵심 사실을 앞에 배치한다.\n"
+        "불필요한 홍보성 문구는 포함하지 않는다."
+    ),
+}
+
 _MARKETING_CHANNEL_RULES: dict[str, str] = {
     "instagram": (
         "- 첫 문장은 짧고 시선을 끄는 문장으로 시작한다.\n"
@@ -132,6 +155,7 @@ _MARKETING_CHANNEL_RULES: dict[str, str] = {
 
 async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProvider) -> str:
     channel_rules = _MARKETING_CHANNEL_RULES.get(req.channel, "")
+    purpose_strategy = _MARKETING_PURPOSE_STRATEGY.get(req.purpose, f"목적에 맞게 작성한다.")
     system_prompt = (
         "당신은 BAIKAL AI Marketing Engine이다.\n"
         "단순한 글 작성 AI가 아니라 브랜드 전략, 마케팅, 콘텐츠를 동시에 수행하는 "
@@ -163,7 +187,9 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
         "예) '더 자세한 내용은 홈페이지에서 확인하세요.' / '궁금한 점은 문의해주세요.'\n\n"
         f"## 채널 규칙 — {req.channel}\n"
         f"{channel_rules}\n\n"
-        f"목적: {req.purpose}\n"
+        f"## 목적 전략 — {req.purpose}\n"
+        f"{purpose_strategy}\n\n"
+        f"톤앤매너: {req.tone}\n"
         f"언어: {req.language}\n\n"
         "최종 출력은 콘텐츠만 작성한다. 분석 과정이나 설명은 절대 출력하지 않는다."
     )
