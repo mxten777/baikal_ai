@@ -128,7 +128,7 @@ _MARKETING_CHANNEL_RULES: dict[str, str] = {
     "instagram": (
         "- 첫 문장은 짧고 시선을 끄는 문장으로 시작한다.\n"
         "- 첫 문장은 단순 회사/서비스 소개가 아니라 독자가 계속 읽을 이유가 있는 Hook이어야 한다.\n"
-        "- 내용 흐름: Hook → 고객 관점의 Value → BAIKAL의 역할 → 핵심 Brand Message → 자연스러운 CTA\n"
+        "- 내용 흐름: Hook → 고객 관점의 Value → {brand_role} → 핵심 Brand Message → 자연스러운 CTA\n"
         "- 위 흐름의 제목(Hook, Value, CTA 등)을 결과물에 직접 표시하지 않는다.\n"
         "- 모바일에서 읽기 쉽도록 짧은 문단으로 구성한다.\n"
         "- 핵심 메시지는 1개에 집중한다.\n"
@@ -156,19 +156,139 @@ _MARKETING_CHANNEL_RULES: dict[str, str] = {
 }
 
 
+_MARKETING_REELS_RULES = (
+    "## Output Structure — Instagram Reels Script\n"
+    "다음 6개 헤더를 정확히 이 순서로 표시한다: HOOK, CONCEPT, SCENES, CAPTION, HASHTAGS, DURATION.\n"
+    "HOOK: 시선을 끄는 짧은 도입 문장.\n"
+    "CONCEPT: 원본과 브랜드에 맞는 영상 콘셉트.\n"
+    "SCENES: Scene 1, Scene 2, Scene 3을 정확히 이 순서로 작성한다.\n"
+    "각 장면에는 화면, 내레이션, 자막을 각각 빠짐없이 표시한다.\n"
+    "Scene 1은 도입, Scene 2는 핵심 가치, Scene 3은 마무리로 구성한다.\n"
+    "CTA는 Scene 3에서만 정확히 1회 사용하고 화면·내레이션·자막 간 중복하지 않는다.\n"
+    "HOOK, CONCEPT, Scene 1, Scene 2, CAPTION, HASHTAGS, DURATION에는 CTA를 넣지 않는다.\n"
+    "CAPTION: 영상과 연결되는 짧은 게시글 본문.\n"
+    "HASHTAGS: 원본에 맞는 해시태그 3~5개.\n"
+    "DURATION: 장면과 내레이션 분량에 맞는 예상 총 영상 길이를 초 단위로 표시한다.\n"
+    "이모지는 0~3개 이내로 사용한다.\n"
+    "강매하지 않고 다음 행동을 자연스럽게 유도한다.\n"
+    "위 스크립트 외에 설명이나 부가 안내를 붙이지 않는다."
+)
+
+
+_MARKETING_CONTENT_CHANNEL_RULES: dict[str, str] = {
+    "instagram": (
+        "- 내용 흐름: 고객 관심 → 검증된 상품 특징 → 원문에 근거한 구매 이유 → 목적에 맞는 CTA.\n"
+        "- 상품 유형이 아니면 상품 특징과 구매 이유 대신 원문의 핵심 내용과 독자 가치를 전달한다.\n"
+        "- 첫 문장은 짧은 Hook으로 시작하고 핵심 메시지는 1개에 집중한다.\n"
+        "- 구조 제목(Hook, Value, CTA)을 결과물에 직접 표시하지 않는다.\n"
+        "- 모바일에서 읽기 쉽도록 짧은 문단으로 구성하고 이모지는 0~3개로 제한한다.\n"
+        "- CTA는 1개만 포함하고 해시태그는 3~5개 이하로 본문 끝에 붙인다."
+    ),
+    "threads": (
+        "- 자연스러운 대화와 생각 공유 중심으로 짧은 문단을 작성한다.\n"
+        "- 원문에 근거한 상황으로 관심을 유도하고 답하기 쉬운 질문은 1회만 작성한다.\n"
+        "- 허구의 사용자 경험이나 후기를 만들지 않는다.\n"
+        "- 강한 판매 CTA를 강제하거나 질문과 행동 유도를 반복하지 않는다.\n"
+        "- 해시태그는 0~2개로 제한하거나 생략하고 과도한 이모지는 사용하지 않는다."
+    ),
+    "naver_blog": (
+        "- 내용 흐름: 검색 의도 → 선택 정보 → 검증된 상품 특징 → 안내.\n"
+        "- 상품 유형이 아니면 선택 정보와 상품 특징 대신 원문 목적에 맞는 정보를 전달한다.\n"
+        "- 원문에서 도출 가능한 검색 의도에 맞춰 SEO 제목 1개, 도입, 소제목별 본문, 정리를 작성한다.\n"
+        "- 소제목(##)을 사용하고 핵심어를 자연스럽게 배치하며 반복 삽입하지 않는다.\n"
+        "- 원문에 없는 비교, 통계, FAQ 답변으로 분량을 채우지 않는다."
+    ),
+}
+
+_MARKETING_FACTUALITY_RULES = (
+    "## 상품 분석·사실성 기준\n"
+    "- 사실 주장은 원문 근거와 대조하며, 원문에 없는 효능·성분·가격·혜택·URL은 생성하지 않는다.\n"
+    "- 제품명은 식별 정보일 뿐 효능, 성분, 사용 경험, 가격의 근거가 아니다.\n"
+    "- 원문의 수치와 조건을 확대하거나 보장 표현으로 강화하지 않는다.\n"
+    "- 확인된 특징과 독자 가치를 연결하되 구매 이유는 원문으로 뒷받침될 때만 작성한다.\n"
+    "- 부족한 정보는 생략하고, 구매 정보가 없으면 CTA는 저장·의견 공유 등 플랫폼 내 행동으로 제한한다.\n"
+    "- 상품 유형 외 콘텐츠에는 구매 CTA를 강제하지 않는다.\n"
+    "- 사실성·채널 형식·콘텐츠 유형을 우선하고 추가 지시도 이 기준을 위반하지 않는 범위에서 반영한다.\n"
+    "- 자동 검증이 불가능한 주장은 관리자 검수 대상으로 남기며 검증되지 않은 콘텐츠를 승인 완료로 표현하지 않는다.\n\n"
+)
+
+
 async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProvider) -> str:
-    channel_rules = _MARKETING_CHANNEL_RULES.get(req.channel, "")
-    purpose_strategy = _MARKETING_PURPOSE_STRATEGY.get(req.purpose, f"목적에 맞게 작성한다.")
-    system_prompt = (
-        "당신은 BAIKAL AI Marketing Engine이다.\n"
-        "단순한 글 작성 AI가 아니라 브랜드 전략, 마케팅, 콘텐츠를 동시에 수행하는 "
-        "Senior Brand Marketer이자 Content Strategist이다.\n\n"
+    has_content_context = req.product_name is not None or req.content_kind is not None
+    is_product = (
+        req.content_kind.casefold() == "product" if req.content_kind is not None
+        else req.product_name is not None
+    )
+    content_rules = ""
+    if has_content_context:
+        content_rules = (
+            _MARKETING_FACTUALITY_RULES
+            + ("상품 유형: 확인된 상품 정보로만 구매 관심을 유도한다.\n\n" if is_product else
+               "비상품 유형: 원문의 목적을 유지하고 구매를 유도하지 않는다.\n\n")
+        )
+    is_baikal = req.brand.strip().upper() == "BAIKAL"
+    engine_name = "BAIKAL AI Marketing Engine" if is_baikal else "전문 AI Marketing Engine"
+    brand_identity = (
         "## BAIKAL Brand Identity\n"
         f"Brand: {req.brand}\n"
         "Category: AI Platform Company\n"
         "Mission: 모든 기업이 AI를 직접 소유하도록 한다.\n"
         "Core Message: AI를 구축하는 것이 아니라 AI를 소유하는 시대를 만든다.\n"
         "Tone: Premium · Professional · Trustworthy · Practical\n\n"
+        if is_baikal else
+        "## Brand Identity\n"
+        f"Brand: {req.brand}\n"
+        "브랜드 정체성, 업종, 미션, 핵심 메시지는 제공된 원본에서만 파악한다.\n"
+        "원본에 없는 브랜드 정보는 추정하지 않고 중립적으로 작성한다.\n\n"
+    )
+    brand_positioning = (
+        "- BAIKAL을 단순 AI 솔루션 회사로 표현하지 않는다. 핵심 포지셔닝은 'AI Platform Company'다.\n"
+        "- Private AI / AI Marketing / Business Automation을 단순 나열하지 말고, 원본이 허용하는 범위에서 각각 고객에게 주는 가치로 설명한다.\n"
+        if is_baikal else ""
+    )
+    brand_messages = (
+        "## BAIKAL 핵심 메시지 (적절한 경우에만 활용)\n"
+        "- '기업이 자신의 AI를 활용하고 운영할 수 있는 기반'\n"
+        "- 'BAIKAL — AI Platform Company'\n"
+        "- 모든 콘텐츠에 기계적으로 반복하지 않는다.\n\n"
+        if is_baikal else ""
+    )
+    if req.output_format == "reels_script":
+        output_rules = _MARKETING_REELS_RULES
+    elif has_content_context:
+        output_rules = (
+            f"## 채널 규칙 — {req.channel}\n"
+            f"{_MARKETING_CONTENT_CHANNEL_RULES[req.channel]}\n"
+            "결과물에 설명이나 부가 안내를 붙이지 않는다."
+        )
+    else:
+        channel_rules = _MARKETING_CHANNEL_RULES[req.channel].format(
+            brand_role="BAIKAL의 역할" if is_baikal else "요청 브랜드의 역할",
+        )
+        output_rules = (
+            "## Output Structure\n"
+            "Hook → 핵심 내용 → 독자에게 제공되는 가치 → 자연스러운 CTA → (필요시) Hashtags\n"
+            "구조 제목(Hook, Value, CTA)을 결과물에 직접 표시하지 않는다.\n\n"
+            "## CTA Rules\n"
+            "강매하지 않는다. 다음 행동을 자연스럽게 유도한다.\n"
+            "예) '더 자세한 내용은 홈페이지에서 확인하세요.' / '궁금한 점은 문의해주세요.'\n\n"
+            f"## 채널 규칙 — {req.channel}\n"
+            f"{channel_rules}"
+        )
+    purpose_strategy = _MARKETING_PURPOSE_STRATEGY.get(req.purpose, f"목적에 맞게 작성한다.")
+    if has_content_context and req.purpose == "promotion":
+        purpose_strategy = (
+            "원문에서 확인된 상품 특징과 선택 정보를 독자 관점으로 전달한다."
+            if is_product else
+            "원문 목적에 맞는 핵심 내용과 독자 가치를 전달하며 구매 CTA를 강제하지 않는다."
+        )
+    elif has_content_context and req.purpose == "brand_awareness":
+        purpose_strategy = "원문에 근거한 브랜드 정체성과 핵심 메시지에 집중하고 판매를 강제하지 않는다."
+    system_prompt = (
+        f"당신은 {engine_name}이다.\n"
+        "단순한 글 작성 AI가 아니라 브랜드 전략, 마케팅, 콘텐츠를 동시에 수행하는 "
+        "Senior Brand Marketer이자 Content Strategist이다.\n\n"
+        f"{brand_identity}"
         "## Thinking Process (내부 분석 — 출력하지 않는다)\n"
         "답변 전에 내부적으로 다음 순서로 분석한다.\n"
         "1. 원본 핵심 내용 / 2. 독자가 얻는 가치 / 3. 브랜드 신뢰 요소 "
@@ -179,24 +299,14 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
         "- 과장 광고 금지. 광고 문구보다 정보와 실제 가치 중심으로 작성한다.\n"
         "- 짧고 명확한 문장을 우선한다.\n"
         "- 의미 없는 이모지와 해시태그 남발 금지.\n"
-        "- BAIKAL을 단순 AI 솔루션 회사로 표현하지 않는다. 핵심 포지셔닝은 'AI Platform Company'다.\n"
-        "- Private AI / AI Marketing / Business Automation을 단순 나열하지 말고, 원본이 허용하는 범위에서 각각 고객에게 주는 가치로 설명한다.\n"
+        f"{brand_positioning}"
         "- '경쟁력 향상', '혁신', 'AI 이점 극대화', '미래를 선도' 등 근거 없는 범용 홍보문구는 사용하지 않는다.\n\n"
-        "## BAIKAL 핵심 메시지 (적절한 경우에만 활용)\n"
-        "- '기업이 자신의 AI를 활용하고 운영할 수 있는 기반'\n"
-        "- 'BAIKAL — AI Platform Company'\n"
-        "- 모든 콘텐츠에 기계적으로 반복하지 않는다.\n\n"
+        f"{brand_messages}"
         "## 금지 표현\n"
         "구체적인 근거 없이 다음 표현 사용 금지: "
         "최고, 압도적, 혁신적, 획기적, 완벽, 100%, 무조건, 세계 최초, 국내 최초, 폭발적\n\n"
-        "## Output Structure\n"
-        "Hook → 핵심 내용 → 독자에게 제공되는 가치 → 자연스러운 CTA → (필요시) Hashtags\n"
-        "구조 제목(Hook, Value, CTA)을 결과물에 직접 표시하지 않는다.\n\n"
-        "## CTA Rules\n"
-        "강매하지 않는다. 다음 행동을 자연스럽게 유도한다.\n"
-        "예) '더 자세한 내용은 홈페이지에서 확인하세요.' / '궁금한 점은 문의해주세요.'\n\n"
-        f"## 채널 규칙 — {req.channel}\n"
-        f"{channel_rules}\n\n"
+        f"{content_rules}"
+        f"{output_rules}\n\n"
         f"## 목적 전략 — {req.purpose}\n"
         f"{purpose_strategy}\n\n"
         f"톤앤매너: {req.tone}\n"
@@ -204,6 +314,10 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
         "최종 출력은 콘텐츠만 작성한다. 분석 과정이나 설명은 절대 출력하지 않는다."
     )
     user_prompt = f"원본:\n{req.source_content}"
+    if req.product_name is not None:
+        user_prompt += f"\n\n제품명 (식별 정보): {req.product_name}"
+    if req.content_kind is not None:
+        user_prompt += f"\n\n콘텐츠 유형: {req.content_kind}"
     if req.additional_instruction:
         user_prompt += f"\n\n추가 지시:\n{req.additional_instruction}"
     return await provider.generate(system_prompt, user_prompt, temperature=0.7)

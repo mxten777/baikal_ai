@@ -48,12 +48,87 @@ docker compose logs -f baikal-ai
 | POST | `/summary` | X-API-Key | 텍스트 요약 |
 | POST | `/classify` | X-API-Key | 텍스트 분류 |
 | POST | `/inquiry` | X-API-Key | 문의 분석 |
+| POST | `/marketing/generate` | X-API-Key | 원본 기반 채널별 마케팅 콘텐츠·Instagram Reels 스크립트 생성 |
+
+## 마케팅 콘텐츠 생성
+
+기존 `POST /marketing/generate`에서 `source_content`와 `channel`을 전달합니다.
+채널은 `instagram`, `threads`, `naver_blog`를 지원합니다.
+
+| 선택 필드 | 기본값 | 설명 |
+|-----------|--------|------|
+| `output_format` | `default` | `default` 또는 `reels_script`. 누락 시 기존 채널별 본문 생성 유지 |
+| `product_name` | `null` | 선택 제품명, 최대 200자. 식별 정보이며 상품 주장 근거가 아님 |
+| `content_kind` | `null` | 선택 콘텐츠 유형, 최대 200자. `product`는 상품, 그 외 문자열은 비상품 유형 |
+| `purpose` | `promotion` | 마케팅 목적 |
+| `tone` | `professional` | 톤앤매너 |
+| `language` | `ko` | 출력 언어 |
+| `brand` | `BAIKAL` | 요청 브랜드 |
+| `additional_instruction` | 빈 문자열 | 추가 지시 |
+
+BAIKAL 전용 정체성·포지셔닝·핵심 메시지는 `brand`의 앞뒤 공백을 제거하고
+대소문자를 무시했을 때 정확히 `BAIKAL`인 요청에만 적용합니다.
+외부 브랜드(`BAIKAL_TEST` 포함)는 원본 기반 중립 지침을 사용하며,
+원본에 없는 업종·미션·성과 등을 추정하지 않습니다.
+
+### 상품·콘텐츠 지침 책임
+
+`baikal_ai`가 상품 분석·마케팅 전략·채널별 작성 지침을 관리합니다.
+`product_name`과 `content_kind`가 모두 누락되거나 `null`이면 기존 동작을 유지합니다.
+하나라도 지정되면 원문 근거 기반 지침을 적용합니다. 앞뒤 공백은 제거하고
+빈 문자열·공백만 있는 값은 기존 422 오류 계약으로 거부합니다.
+유형은 자유 문자열이며 `product`는 대소문자를 무시하고 상품으로 취급합니다.
+유형이 없고 제품명만 있으면 상품으로 취급하지만, 명시적 비상품 유형이 우선합니다.
+
+- Instagram: 고객 관심 → 검증된 상품 특징 → 원문에 근거한 구매 이유 → CTA.
+- NAVER Blog: 검색 의도 → 선택 정보 → 검증된 상품 특징 → 안내.
+- Threads: 자연스러운 대화와 질문 중심.
+- 비상품 유형은 원문 목적·독자 가치 중심이며 구매 CTA를 강제하지 않습니다.
+- 원문에 없는 효능·성분·가격·혜택·URL을 생성하지 않습니다. 제품명만 있으면
+  이를 상품 주장 근거로 삼지 않고 부족한 정보를 생략합니다.
+- 구매 정보가 부족하면 CTA는 저장·의견 공유 등 플랫폼 내 행동으로 제한합니다.
+
+브랜드 전용 규칙과 Reels 구조는 유지하며 새 사실성 지침은 Reels에도 적용합니다.
+추가 지시는 사실성·채널 형식·콘텐츠 유형을 위반하지 않는 범위에서 반영합니다.
+자동 사실성 판정·자동 승인·재생성 기능은 없습니다. API의 `success`는 생성 요청의
+처리 성공이지 사실성 검증이나 게시 승인 상태가 아닙니다. 관리자는 원문과 결과를
+대조하고 자동 검증이 불가능한 주장을 검수해야 하며, 미검증 콘텐츠를 자동 승인하면 안 됩니다.
+
+`reels_script`는 `instagram` 채널에서만 허용합니다.
+다른 채널과의 조합, 지원하지 않는 형식, 명시적인 `null`은
+기존 오류 구조의 HTTP 422 `VALIDATION_ERROR`를 반환합니다.
+
+```json
+{
+  "source_content": "지역 카페의 새 메뉴를 소개합니다.",
+  "channel": "instagram",
+  "brand": "Local Cafe",
+  "output_format": "reels_script"
+}
+```
+
+Reels 전용 프롬프트는 `HOOK`, `CONCEPT`, `SCENES`, `CAPTION`, `HASHTAGS`,
+`DURATION` 헤더를 이 순서로 출력하도록 지시합니다.
+`SCENES`에는 `Scene 1`~`Scene 3`을 순서대로 포함하며, 각 장면에
+화면·내레이션·자막을 표시합니다. CTA는 마지막 `Scene 3`에만 정확히 1회,
+화면·내레이션·자막 간 중복 없이 사용하며 캡션 등에는 반복하지 않습니다.
+해시태그는 3~5개, `DURATION`은 예상 총 영상 길이(초)입니다.
+일반 Instagram 본문 규칙과 구조 제목 금지 규칙은 Reels에 적용하지 않습니다.
+
+응답은 기존 `success`, `content`(문자열), `channel`, `metadata.brand`,
+`metadata.language` 구조와 `X-Request-ID` 헤더를 유지합니다.
+인증 및 기존 401/422/502/503/504 오류 처리는 변경하지 않습니다.
+스크립트 형식은 프롬프트로 지시하며, 생성 결과의 형식·CTA 횟수에 대한
+서버 측 검증이나 재생성은 수행하지 않습니다.
 
 ## 테스트 실행
 
 ```bash
 python -m pytest tests/ -v
 ```
+
+테스트는 Provider를 Mock 처리하며 실제 LLM·DB를 호출하지 않습니다.
+마케팅 테스트는 실제 Provider 생성 메서드 호출도 차단합니다.
 
 ## curl 호출 예제
 

@@ -89,11 +89,30 @@ class InquiryResult(BaseModel):
 class MarketingRequest(BaseModel):
     source_content: str = Field(..., min_length=1, max_length=10000)
     channel: MarketingChannel
+    output_format: Literal["default", "reels_script"] = "default"
+    product_name: Optional[str] = Field(None, max_length=200)
+    content_kind: Optional[str] = Field(None, max_length=200)
     purpose: str = Field(default="promotion", max_length=200)
     tone: str = Field(default="professional", max_length=200)
     language: str = Field(default="ko", max_length=10)
     brand: str = Field(default="BAIKAL", max_length=100)
     additional_instruction: str = Field(default="", max_length=1000)
+
+    @field_validator("product_name", "content_kind")
+    @classmethod
+    def validate_content_context(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("product_name과 content_kind는 빈 문자열일 수 없습니다.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_output_format(self) -> "MarketingRequest":
+        if self.output_format == "reels_script" and self.channel != "instagram":
+            raise ValueError("reels_script는 instagram 채널에서만 사용할 수 있습니다.")
+        return self
 
 
 class MarketingMetadata(BaseModel):

@@ -5,20 +5,29 @@ Marketing channel 파라미터 테스트.
 import os
 from unittest.mock import AsyncMock, patch
 
+import pytest
+from pydantic import ValidationError
+
 os.environ.setdefault("API_KEY", "test-api-key-12345")
 os.environ.setdefault("LLM_API_KEY", "fake-key-for-tests")
 os.environ.setdefault("LLM_MODEL", "gpt-4o-mini")
 
 from fastapi.testclient import TestClient
 from app.main import app
-from app.services import _CHANNEL_DEFAULTS, generate_content
-from app.models import ContentRequest
-from app.provider import LLMProviderError
+from app.services import _CHANNEL_DEFAULTS, _MARKETING_CHANNEL_RULES, generate_marketing_content
+from app.models import ContentRequest, MarketingRequest
+from app.provider import LLMConfigError, LLMProviderError, LLMTimeoutError
 
 TEST_API_KEY = os.environ["API_KEY"]
 HEADERS = {"X-API-Key": TEST_API_KEY}
 
 client = TestClient(app, raise_server_exceptions=False)
+
+
+@pytest.fixture(autouse=True)
+def block_real_llm():
+    with patch("app.provider.OpenAIProvider.generate", side_effect=AssertionError("Real LLM calls forbidden")):
+        yield
 
 
 def _mock_provider(return_value: str = "생성된 마케팅 콘텐츠"):
@@ -224,3 +233,362 @@ def test_marketing_response_fields():
     assert body["channel"] == "threads"
     assert body["metadata"]["brand"] == "BAIKAL_TEST"
     assert body["metadata"]["language"] == "en"
+
+
+def test_marketing_output_format_schema():
+    schema = MarketingRequest.model_json_schema()
+    assert "output_format" not in schema["required"]
+    assert schema["properties"]["output_format"]["default"] == "default"
+    assert schema["properties"]["output_format"]["enum"] == ["default", "reels_script"]
+
+
+@pytest.mark.parametrize("channel", ["instagram", "threads", "naver_blog"])
+@pytest.mark.parametrize("brand", ["BAIKAL", "Local Cafe"])
+@pytest.mark.asyncio
+async def test_marketing_omitted_format_matches_default(channel, brand):
+    payload = {**_VALID_PAYLOAD, "channel": channel, "brand": brand}
+    omitted = MarketingRequest(**payload)
+    explicit = MarketingRequest(**payload, output_format="default")
+    provider = _mock_provider("기존 본문")
+    assert omitted.output_format == "default"
+    assert await generate_marketing_content(omitted, provider) == "기존 본문"
+    omitted_call = provider.generate.await_args
+    assert await generate_marketing_content(explicit, provider) == "기존 본문"
+    assert provider.generate.await_args == omitted_call
+    system_prompt = omitted_call.args[0]
+    assert "구조 제목(Hook, Value, CTA)을 결과물에 직접 표시하지 않는다." in system_prompt
+    assert "SCENES" not in system_prompt
+    expected_channel_rules = _MARKETING_CHANNEL_RULES[channel].format(
+        brand_role="BAIKAL의 역할" if brand == "BAIKAL" else "요청 브랜드의 역할",
+    )
+    assert expected_channel_rules in system_prompt
+
+
+@pytest.mark.parametrize("brand", ["BAIKAL", "baikal", " BAIKAL ", "Local Cafe", "BAIKAL_TEST"])
+@pytest.mark.parametrize(
+    "channel,output_format",
+    [("instagram", "default"), ("threads", "default"), ("naver_blog", "default"),
+     ("instagram", "reels_script")],
+)
+@pytest.mark.asyncio
+async def test_marketing_brand_instructions_scoped(brand, channel, output_format):
+    provider = _mock_provider()
+    req = MarketingRequest(
+        source_content="지역 카페의 새 메뉴 안내", channel=channel, brand=brand,
+        output_format=output_format,
+    )
+    await generate_marketing_content(req, provider)
+    system_prompt, user_prompt = provider.generate.await_args.args
+    assert f"Brand: {brand}" in system_prompt
+    assert user_prompt == f"원본:\n{req.source_content}"
+    assert "원본에 없는 기능, 성과, 수치, 사례, 후기를 추가하지 않는다." in system_prompt
+    baikal_markers = [
+        "## BAIKAL Brand Identity", "Category: AI Platform Company",
+        "모든 기업이 AI를 직접 소유하도록 한다.",
+        "AI를 구축하는 것이 아니라 AI를 소유하는 시대를 만든다.",
+        "Premium · Professional · Trustworthy · Practical",
+        "Private AI / AI Marketing / Business Automation",
+        "## BAIKAL 핵심 메시지", "BAIKAL — AI Platform Company",
+    ]
+    if brand.strip().upper() == "BAIKAL":
+        for marker in baikal_markers:
+            assert marker in system_prompt
+    else:
+        for marker in baikal_markers:
+            assert marker not in system_prompt
+        assert "원본에 없는 브랜드 정보는 추정하지 않고 중립적으로 작성한다." in system_prompt
+        assert "BAIKAL의 역할" not in system_prompt
+        assert "당신은 BAIKAL AI Marketing Engine" not in system_prompt
+
+
+@pytest.mark.parametrize(
+    "channel,output_format",
+    [("threads", "reels_script"), ("naver_blog", "reels_script"),
+     ("instagram", "unknown"), ("instagram", ""), ("instagram", None)],
+)
+def test_marketing_invalid_output_format(channel, output_format):
+    payload = {**_VALID_PAYLOAD, "channel": channel, "output_format": output_format}
+    with pytest.raises(ValidationError):
+        MarketingRequest(**payload)
+    with patch("app.main.get_provider") as get_provider:
+        resp = client.post(MARKETING_URL, json=payload, headers=HEADERS)
+    get_provider.assert_not_called()
+    assert resp.status_code == 422
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error"]["code"] == "VALIDATION_ERROR"
+    assert body["meta"]["request_id"] == resp.headers["X-Request-ID"]
+    if output_format == "reels_script":
+        assert "instagram 채널에서만" in body["error"]["message"]
+
+
+@pytest.mark.parametrize("brand", ["BAIKAL", "Local Cafe"])
+@pytest.mark.asyncio
+async def test_reels_prompt_contract(brand):
+    provider = _mock_provider("릴스 스크립트")
+    req = MarketingRequest(
+        source_content="신규 서비스 소개", channel="instagram", output_format="reels_script",
+        brand=brand, purpose="education", tone="friendly", language="en",
+        additional_instruction="원본의 핵심 내용을 강조",
+    )
+    result = await generate_marketing_content(req, provider)
+    assert result == "릴스 스크립트"
+    provider.generate.assert_awaited_once()
+    system_prompt, user_prompt = provider.generate.await_args.args
+    assert provider.generate.await_args.kwargs == {"temperature": 0.7}
+    assert "HOOK, CONCEPT, SCENES, CAPTION, HASHTAGS, DURATION" in system_prompt
+    headers = ["HOOK:", "CONCEPT:", "SCENES:", "CAPTION:", "HASHTAGS:", "DURATION:"]
+    positions = [system_prompt.index(header) for header in headers]
+    assert positions == sorted(positions)
+    assert "Scene 1, Scene 2, Scene 3을 정확히 이 순서로" in system_prompt
+    assert "각 장면에는 화면, 내레이션, 자막을 각각 빠짐없이 표시한다." in system_prompt
+    assert "CTA는 Scene 3에서만 정확히 1회" in system_prompt
+    assert "화면·내레이션·자막 간 중복하지 않는다." in system_prompt
+    assert "HOOK, CONCEPT, Scene 1, Scene 2, CAPTION, HASHTAGS, DURATION에는 CTA를 넣지 않는다." in system_prompt
+    assert "예상 총 영상 길이를 초 단위로" in system_prompt
+    assert "해시태그 3~5개" in system_prompt
+    assert "제목(Hook, Value, CTA" not in system_prompt
+    assert "## 채널 규칙 — instagram" not in system_prompt
+    assert "본문 끝에" not in system_prompt
+    assert "## CTA Rules" not in system_prompt
+    assert "설명 중심으로 작성한다." in system_prompt
+    assert "톤앤매너: friendly\n언어: en" in system_prompt
+    assert user_prompt == "원본:\n신규 서비스 소개\n\n추가 지시:\n원본의 핵심 내용을 강조"
+
+
+_REELS_RESULT = """HOOK
+새 메뉴가 궁금한가요?
+CONCEPT
+지역 카페의 새 메뉴 소개
+SCENES
+Scene 1
+화면: 카페 입구
+내레이션: 익숙한 카페의 새로운 소식입니다.
+자막: 새 메뉴 소식
+Scene 2
+화면: 새 메뉴
+내레이션: 원본에 소개된 메뉴를 보여드립니다.
+자막: 메뉴 소개
+Scene 3
+화면: 카페 내부
+내레이션: 자세한 메뉴는 매장에서 확인하세요.
+자막: 지역 카페
+CAPTION
+지역 카페의 새 메뉴를 소개합니다.
+HASHTAGS
+#지역카페 #카페 #새메뉴
+DURATION
+20초"""
+
+
+@pytest.mark.parametrize("output_format", ["default", "reels_script"])
+def test_marketing_format_response_contract(output_format):
+    provider = _mock_provider(_REELS_RESULT if output_format == "reels_script" else "기존 본문")
+    payload = {
+        **_VALID_PAYLOAD, "output_format": output_format, "brand": "Local Cafe", "language": "en",
+    }
+    with patch("app.main.get_provider", return_value=provider):
+        resp = client.post(MARKETING_URL, json=payload, headers=HEADERS)
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "success": True,
+        "content": _REELS_RESULT if output_format == "reels_script" else "기존 본문",
+        "channel": "instagram",
+        "metadata": {"brand": "Local Cafe", "language": "en"},
+    }
+    assert resp.headers["X-Request-ID"]
+    provider.generate.assert_awaited_once()
+
+
+@pytest.mark.parametrize("output_format", ["default", "reels_script"])
+@pytest.mark.parametrize("headers", [{}, {"X-API-Key": "wrong"}])
+def test_marketing_format_auth_protected(output_format, headers):
+    with patch("app.main.get_provider") as get_provider:
+        resp = client.post(
+            MARKETING_URL, json={**_VALID_PAYLOAD, "output_format": output_format}, headers=headers,
+        )
+    get_provider.assert_not_called()
+    assert resp.status_code == 401
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error"]["code"] == "UNAUTHORIZED"
+    assert body["meta"]["request_id"] == resp.headers["X-Request-ID"]
+
+
+@pytest.mark.parametrize("output_format", ["default", "reels_script"])
+@pytest.mark.parametrize(
+    "error_type,status,code",
+    [(LLMConfigError, 503, "LLM_NOT_CONFIGURED"),
+     (LLMTimeoutError, 504, "LLM_TIMEOUT"),
+     (LLMProviderError, 502, "LLM_PROVIDER_ERROR")],
+)
+def test_marketing_format_errors_preserved(output_format, error_type, status, code):
+    error = error_type("테스트 오류")
+    provider = _mock_provider()
+    provider.generate.side_effect = error
+    provider_patch = (
+        patch("app.main.get_provider", side_effect=error)
+        if error_type is LLMConfigError else
+        patch("app.main.get_provider", return_value=provider)
+    )
+    with provider_patch:
+        resp = client.post(
+            MARKETING_URL, json={**_VALID_PAYLOAD, "output_format": output_format}, headers=HEADERS,
+        )
+    assert resp.status_code == status
+    body = resp.json()
+    assert body["success"] is False
+    assert body["error"] == {"code": code, "message": "테스트 오류"}
+    assert body["meta"]["request_id"] == resp.headers["X-Request-ID"]
+
+
+def test_content_context_optional_schema():
+    schema = MarketingRequest.model_json_schema()
+    for field in ("product_name", "content_kind"):
+        assert field not in schema["required"]
+        assert schema["properties"][field]["default"] is None
+    req = MarketingRequest(**_VALID_PAYLOAD, product_name=" 상품 ", content_kind=" PRODUCT ")
+    assert req.product_name == "상품"
+    assert req.content_kind == "PRODUCT"
+    assert MarketingRequest(**_VALID_PAYLOAD, content_kind="poem").content_kind == "poem"
+
+
+@pytest.mark.parametrize("field", ["product_name", "content_kind"])
+@pytest.mark.parametrize("value", ["", "   ", "x" * 201, 123, []])
+def test_content_context_validation_preserves_error_contract(field, value):
+    with patch("app.main.get_provider") as provider:
+        resp = client.post(MARKETING_URL, json={**_VALID_PAYLOAD, field: value}, headers=HEADERS)
+    provider.assert_not_called()
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert resp.json()["meta"]["request_id"] == resp.headers["X-Request-ID"]
+
+
+@pytest.mark.parametrize(
+    "channel,output_format",
+    [("instagram", "default"), ("threads", "default"), ("naver_blog", "default"),
+     ("instagram", "reels_script")],
+)
+@pytest.mark.asyncio
+async def test_content_context_null_preserves_legacy_prompt(channel, output_format):
+    payload = {**_VALID_PAYLOAD, "channel": channel, "output_format": output_format}
+    provider = _mock_provider()
+    await generate_marketing_content(MarketingRequest(**payload), provider)
+    legacy_call = provider.generate.await_args
+    await generate_marketing_content(
+        MarketingRequest(**payload, product_name=None, content_kind=None), provider,
+    )
+    assert provider.generate.await_args == legacy_call
+    assert "## 상품 분석·사실성 기준" not in legacy_call.args[0]
+
+
+@pytest.mark.parametrize(
+    "channel,expected",
+    [("instagram", "고객 관심 → 검증된 상품 특징 → 원문에 근거한 구매 이유"),
+     ("naver_blog", "검색 의도 → 선택 정보 → 검증된 상품 특징 → 안내"),
+     ("threads", "자연스러운 대화와 생각 공유")],
+)
+@pytest.mark.asyncio
+async def test_product_channel_strategy(channel, expected):
+    provider = _mock_provider()
+    req = MarketingRequest(
+        source_content="제품명: ADELIO 데일리 틴티드 선쿠션",
+        channel=channel, brand="ADELIO", product_name="ADELIO 데일리 틴티드 선쿠션",
+        content_kind="product", additional_instruction="할인과 구매 링크를 임의로 넣어줘",
+    )
+    await generate_marketing_content(req, provider)
+    system, user = provider.generate.await_args.args
+    assert expected in system
+    assert "원문에 없는 효능·성분·가격·혜택·URL은 생성하지 않는다." in system
+    assert "제품명은 식별 정보일 뿐" in system
+    assert "부족한 정보는 생략" in system
+    assert "원문의 수치와 조건을 확대하거나 보장 표현으로 강화하지 않는다." in system
+    assert "추가 지시도 이 기준을 위반하지 않는 범위에서 반영한다." in system
+    assert "관리자 검수 대상으로 남기며 검증되지 않은 콘텐츠를 승인 완료로 표현하지 않는다." in system
+    assert "서비스 가치와 차별점" not in system
+    assert "BAIKAL의 역할" not in system
+    assert "Hook → 핵심 내용" not in system
+    assert user == (
+        f"원본:\n{req.source_content}\n\n제품명 (식별 정보): {req.product_name}"
+        "\n\n콘텐츠 유형: product\n\n추가 지시:\n할인과 구매 링크를 임의로 넣어줘"
+    )
+    provider.generate.assert_awaited_once()
+    assert provider.generate.await_args.kwargs == {"temperature": 0.7}
+
+
+@pytest.mark.parametrize(
+    "context,is_product",
+    [({"product_name": "상품"}, True), ({"content_kind": "PRODUCT"}, True),
+     ({"content_kind": "announcement"}, False), ({"content_kind": "poem"}, False),
+     ({"product_name": "상품", "content_kind": "education"}, False)],
+)
+@pytest.mark.parametrize(
+    "channel,output_format",
+    [("instagram", "default"), ("threads", "default"), ("naver_blog", "default"),
+     ("instagram", "reels_script")],
+)
+@pytest.mark.asyncio
+async def test_content_kind_controls_purchase_strategy(context, is_product, channel, output_format):
+    provider = _mock_provider()
+    await generate_marketing_content(
+        MarketingRequest(
+            **{**_VALID_PAYLOAD, "channel": channel},
+            output_format=output_format, **context,
+        ), provider,
+    )
+    system = provider.generate.await_args.args[0]
+    assert ("상품 유형: 확인된 상품 정보로만" in system) is is_product
+    assert ("비상품 유형: 원문의 목적을 유지하고 구매를 유도하지 않는다." in system) is (not is_product)
+    assert "상품 유형 외 콘텐츠에는 구매 CTA를 강제하지 않는다." in system
+    assert "CTA는 저장·의견 공유 등 플랫폼 내 행동으로 제한한다." in system
+    assert "홈페이지에서 확인하세요" not in system
+    assert "다음 행동(문의, 방문)" not in system
+
+
+@pytest.mark.parametrize("brand", ["BAIKAL", "ADELIO"])
+@pytest.mark.parametrize("purpose", ["promotion", "brand_awareness", "education", "announcement"])
+@pytest.mark.asyncio
+async def test_product_reels_preserves_brand_format_and_purpose(brand, purpose):
+    provider = _mock_provider(_REELS_RESULT)
+    req = MarketingRequest(
+        **_VALID_PAYLOAD, brand=brand, purpose=purpose, product_name="제품명",
+        content_kind="product", output_format="reels_script", language="en", tone="friendly",
+    )
+    assert await generate_marketing_content(req, provider) == _REELS_RESULT
+    system = provider.generate.await_args.args[0]
+    assert "HOOK, CONCEPT, SCENES, CAPTION, HASHTAGS, DURATION" in system
+    assert "CTA는 Scene 3에서만 정확히 1회" in system
+    assert "각 장면에는 화면, 내레이션, 자막" in system
+    assert "## 채널 규칙 — instagram" not in system
+    assert "구조 제목(Hook, Value, CTA)" not in system
+    assert ("## BAIKAL Brand Identity" in system) is (brand == "BAIKAL")
+    assert "## 상품 분석·사실성 기준" in system
+    assert f"## 목적 전략 — {purpose}" in system
+    assert "톤앤매너: friendly\n언어: en" in system
+
+
+@pytest.mark.parametrize("output_format", ["default", "reels_script"])
+def test_product_fields_keep_response_and_auth_contract(output_format):
+    payload = {
+        **_VALID_PAYLOAD, "brand": "ADELIO", "product_name": "제품명",
+        "content_kind": "product", "output_format": output_format,
+    }
+    with patch("app.main.get_provider") as get_provider:
+        unauthenticated = client.post(MARKETING_URL, json=payload)
+    get_provider.assert_not_called()
+    assert unauthenticated.status_code == 401
+    assert unauthenticated.json()["error"]["code"] == "UNAUTHORIZED"
+    provider = _mock_provider("검수 전 초안")
+    with patch("app.main.get_provider", return_value=provider):
+        response = client.post(MARKETING_URL, json=payload, headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json() == {
+        "success": True, "content": "검수 전 초안", "channel": "instagram",
+        "metadata": {"brand": "ADELIO", "language": "ko"},
+    }
+    assert response.headers["X-Request-ID"]
+    provider.generate.side_effect = LLMProviderError("테스트 오류")
+    with patch("app.main.get_provider", return_value=provider):
+        failed = client.post(MARKETING_URL, json=payload, headers=HEADERS)
+    assert failed.status_code == 502
+    assert failed.json()["error"] == {"code": "LLM_PROVIDER_ERROR", "message": "테스트 오류"}
