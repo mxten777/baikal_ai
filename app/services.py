@@ -19,8 +19,14 @@ _CHANNEL_DEFAULTS: dict = {
         "format_instruction": "대화체로 자연스럽게 작성하며 해시태그는 2개 이내로 제한합니다.",
     },
     "naver_blog": {
-        "max_length": 1500,
-        "format_instruction": "소제목(##)을 2~3개 포함하고 SEO 키워드를 자연스럽게 삽입합니다.",
+        "max_length": 1600,
+        "format_instruction": (
+            "SEO 제목 1개, 도입과 소제목(##) 3~4개, 실천 가능한 정보와 자연스러운 마무리를 포함합니다. "
+            "제목과 소제목을 제외한 본문은 공백 포함 1,200~1,600자를 목표로 합니다. "
+            "같은 내용을 반복하거나 표현만 바꾸어 분량을 채우지 말고, 요청에 없는 구체적인 사실이나 "
+            "브랜드 정보를 단정하지 않습니다. 정보가 부족하면 독자가 직접 확인할 체크리스트·선택 기준·"
+            "단계별 일반 팁으로 보완합니다."
+        ),
     },
 }
 
@@ -154,12 +160,26 @@ _MARKETING_CHANNEL_RULES: dict[str, str] = {
         "- 정보 전달 및 독자에게 실질적인 가치 제공에 집중한다.\n"
         "- 근거 없는 SEO 키워드 반복 금지.\n"
         "- 소제목(##) 사용 가능.\n"
-        "- 지나치게 긴 글은 피한다.\n"
+        "- 필요한 정보를 충분히 설명하되 불필요한 장황함은 피한다.\n"
         "- 원문에서 도출 가능한 검색 의도를 반영한 SEO 제목, 도입부, 소제목(##) 3~4개, 정보형 본문, 결론 순서로 작성한다.\n"
         "- 원문이 충분한 경우 공백 포함 약 1,200~1,600자를 목표로 하며, 사실이 부족하면 분량보다 사실성을 우선한다.\n"
         "- 결론에는 원문이 뒷받침하는 경우에만 짧고 자연스러운 CTA를 덧붙인다."
     ),
 }
+
+_MARKETING_NAVER_BLOG_QUALITY_RULES = (
+    "## NAVER Blog 품질 기준\n"
+    "- 검색 의도를 분명히 반영한 SEO 제목 1개, 도입, 소제목(##) 3~4개, 정리 순서로 작성한다.\n"
+    "- 제목과 소제목을 제외한 본문은 공백 포함 1,200~1,600자를 목표로 한다.\n"
+    "- 원문이 짧아도 같은 내용을 반복하거나 수식어로 부풀리지 않는다. 독자가 바로 활용할 수 있는 선택 기준, "
+    "단계별 점검 방법, 체크리스트, 상황별 고려사항을 추가해 정보를 확장한다.\n"
+    "- 원문에서 확인되는 사실과 일반적인 실천 안내를 구분한다. 구체적인 제품·브랜드 주장이나 사실은 원문에 "
+    "있는 범위만 사용하고, 확인되지 않은 정보가 필요한 팁은 독자가 확인할 항목이나 조건부 안내로 제시한다.\n"
+    "- 원문에 브랜드나 상품의 확인된 특징이 있으면 그 특징이 독자의 검색 의도나 선택 기준과 어떻게 연결되는지 "
+    "자연스럽게 설명한다. 연결 근거가 없으면 브랜드를 억지로 언급하지 않는다.\n"
+    "- 검색 의도에 맞는 실천 가능한 다음 단계로 마무리한다. 원문에 없는 구매 경로·혜택·연락처는 만들지 않는다.\n"
+    "- 소제목마다 새로운 정보를 제공하고, 키워드 반복·근거 없는 비교·통계·FAQ·문장 바꿔쓰기로 분량을 채우지 않는다.\n"
+)
 
 
 _MARKETING_REELS_RULES = (
@@ -281,7 +301,8 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
         output_rules = (
             f"## 채널 규칙 — {req.channel}\n"
             f"{_MARKETING_CONTENT_CHANNEL_RULES[req.channel]}\n"
-            "결과물에 설명이나 부가 안내를 붙이지 않는다."
+            + (_MARKETING_NAVER_BLOG_QUALITY_RULES if req.channel == "naver_blog" else "")
+            + "결과물에 설명이나 부가 안내를 붙이지 않는다."
         )
     else:
         channel_rules = _MARKETING_CHANNEL_RULES[req.channel].format(
@@ -296,6 +317,7 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
             "예) '더 자세한 내용은 홈페이지에서 확인하세요.' / '궁금한 점은 문의해주세요.'\n\n"
             f"## 채널 규칙 — {req.channel}\n"
             f"{channel_rules}"
+            + (_MARKETING_NAVER_BLOG_QUALITY_RULES if req.channel == "naver_blog" else "")
         )
         if req.channel in ("threads", "naver_blog"):
             output_rules = (
@@ -304,6 +326,7 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
                 "구조 제목(Hook, Value, CTA)을 결과물에 직접 표시하지 않는다.\n\n"
                 f"## 채널 규칙 — {req.channel}\n"
                 f"{channel_rules}"
+                + (_MARKETING_NAVER_BLOG_QUALITY_RULES if req.channel == "naver_blog" else "")
             )
     purpose_strategy = _MARKETING_PURPOSE_STRATEGY.get(req.purpose, f"목적에 맞게 작성한다.")
     if has_content_context and req.purpose == "promotion":
