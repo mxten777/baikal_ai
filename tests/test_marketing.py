@@ -484,8 +484,8 @@ async def test_content_context_null_preserves_legacy_prompt(channel, output_form
 
 @pytest.mark.parametrize(
     "channel,expected",
-    [("instagram", "고객 관심 → 검증된 상품 특징 → 원문에 근거한 구매 이유"),
-     ("naver_blog", "검색 의도 → 선택 정보 → 검증된 상품 특징 → 안내"),
+    [("instagram", "원문에서 확인되는 고객 고민 → 검증된 상품 특징 → 확인된 정보에 근거한 구매 검토 CTA"),
+     ("naver_blog", "검색 의도 → 원문에서 확인되는 선택 정보 → 검증된 상품 특징 → 구매 검토 안내"),
      ("threads", "자연스러운 대화와 생각 공유")],
 )
 @pytest.mark.asyncio
@@ -592,3 +592,44 @@ def test_product_fields_keep_response_and_auth_contract(output_format):
         failed = client.post(MARKETING_URL, json=payload, headers=HEADERS)
     assert failed.status_code == 502
     assert failed.json()["error"] == {"code": "LLM_PROVIDER_ERROR", "message": "테스트 오류"}
+
+
+@pytest.mark.parametrize("channel", ["threads", "naver_blog"])
+@pytest.mark.parametrize("context", [{}, {"content_kind": "product", "product_name": "제품명"},
+                                      {"content_kind": "announcement"}])
+@pytest.mark.parametrize("brand", ["BAIKAL", "ADELIO"])
+@pytest.mark.parametrize("purpose", ["promotion", "brand_awareness", "education", "announcement"])
+@pytest.mark.asyncio
+async def test_blog_threads_rules_preserve_context_and_brand(channel, context, brand, purpose):
+    req = MarketingRequest(
+        source_content="원문에서 확인된 정보", channel=channel, brand=brand,
+        purpose=purpose, **context,
+    )
+    provider = _mock_provider("채널별 초안")
+    assert await generate_marketing_content(req, provider) == "채널별 초안"
+    system, user = provider.generate.await_args.args
+    assert ("## BAIKAL Brand Identity" in system) is (brand == "BAIKAL")
+    assert ("## 상품 분석·사실성 기준" in system) is bool(context)
+    assert "원본에 없는 기능, 성과, 수치, 사례, 후기를 추가하지 않는다." in system
+    assert "Hook → 핵심 내용" not in system
+    assert "## CTA Rules" not in system
+    assert f"원본:\n{req.source_content}" in user
+    if context:
+        assert f"콘텐츠 유형: {context['content_kind']}" in user
+        assert "원문에 없는 효능·성분·가격·혜택·URL은 생성하지 않는다." in system
+    if channel == "threads":
+        assert "2~5개의 짧은 문장 또는 짧은 문단" in system
+        assert "질문" in system and "마무리" in system
+        assert "판매 CTA 대신 의견을 묻는 질문" in system
+        assert ("0~2개" in system) or ("0~2개 이내" in system)
+        assert "해시태그는 그 앞에 배치하거나 생략한다." in system
+    else:
+        assert "SEO 제목" in system
+        assert "도입" in system and "결론" in system
+        assert "3~4개" in system
+        assert "정보 전달" in system
+        assert "공백 포함 약 1,200~1,600자" in system
+        assert "사실이 부족하면 분량보다 사실성을 우선한다." in system
+        assert "원문이 뒷받침하는 경우에만 짧고 자연스러운 CTA" in system
+    provider.generate.assert_awaited_once()
+    assert provider.generate.await_args.kwargs == {"temperature": 0.7}

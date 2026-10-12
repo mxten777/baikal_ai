@@ -143,7 +143,10 @@ _MARKETING_CHANNEL_RULES: dict[str, str] = {
         "- 짧은 문단으로 구성한다.\n"
         "- 질문으로 마무리할 수 있다.\n"
         "- 해시태그는 0~2개 이내로 제한하거나 생략한다.\n"
-        "- 과도한 이모지는 사용하지 않는다."
+        "- 과도한 이모지는 사용하지 않는다.\n"
+        "- 짧고 자연스러운 대화형 본문을 2~5개의 짧은 문장 또는 짧은 문단으로 작성한다.\n"
+        "- 주제에 맞는 질문 한 문장으로 마무리하고 해시태그는 그 앞에 배치하거나 생략한다.\n"
+        "- 판매 CTA 대신 의견을 묻는 질문을 1회만 사용한다."
     ),
     "naver_blog": (
         "- 제목을 포함하여 작성한다.\n"
@@ -151,7 +154,10 @@ _MARKETING_CHANNEL_RULES: dict[str, str] = {
         "- 정보 전달 및 독자에게 실질적인 가치 제공에 집중한다.\n"
         "- 근거 없는 SEO 키워드 반복 금지.\n"
         "- 소제목(##) 사용 가능.\n"
-        "- 지나치게 긴 글은 피한다."
+        "- 지나치게 긴 글은 피한다.\n"
+        "- 원문에서 도출 가능한 검색 의도를 반영한 SEO 제목, 도입부, 소제목(##) 3~4개, 정보형 본문, 결론 순서로 작성한다.\n"
+        "- 원문이 충분한 경우 공백 포함 약 1,200~1,600자를 목표로 하며, 사실이 부족하면 분량보다 사실성을 우선한다.\n"
+        "- 결론에는 원문이 뒷받침하는 경우에만 짧고 자연스러운 CTA를 덧붙인다."
     ),
 }
 
@@ -191,14 +197,20 @@ _MARKETING_CONTENT_CHANNEL_RULES: dict[str, str] = {
         "- 원문에 확인된 상품 특징이나 상황 하나를 중심으로 관심을 유도하고 답하기 쉬운 질문은 1회만 작성한다.\n"
         "- 허구의 사용자 경험이나 후기를 만들지 않는다.\n"
         "- 강한 판매 CTA를 강제하거나 질문과 행동 유도를 반복하지 않는다.\n"
-        "- 해시태그는 0~2개로 제한하거나 생략하고 과도한 이모지는 사용하지 않는다."
+        "- 해시태그는 0~2개로 제한하거나 생략하고 과도한 이모지는 사용하지 않는다.\n"
+        "- 대화형 본문은 2~5개의 짧은 문장 또는 짧은 문단으로 작성한다.\n"
+        "- 앞서 작성한 질문 1회를 마지막 문장에 배치해 마무리하고, 해시태그는 그 앞에 배치하거나 생략한다.\n"
+        "- 판매 CTA 대신 의견을 묻는 질문을 사용한다."
     ),
     "naver_blog": (
         "- 상품 내용 흐름: 검색 의도 → 원문에서 확인되는 선택 정보 → 검증된 상품 특징 → 구매 검토 안내.\n"
         "- 상품 유형이 아니면 선택 정보와 상품 특징 대신 원문 목적에 맞는 정보를 전달한다.\n"
         "- 원문에서 도출 가능한 검색 의도에 맞춰 SEO 제목 1개, 도입, 소제목별 본문, 정리를 작성한다. 상품의 미제공 정보는 추정해 답하지 않는다.\n"
         "- 소제목(##)을 사용하고 핵심어를 자연스럽게 배치하며 반복 삽입하지 않는다.\n"
-        "- 원문에 없는 비교, 통계, FAQ 답변으로 분량을 채우지 않는다."
+        "- 원문에 없는 비교, 통계, FAQ 답변으로 분량을 채우지 않는다.\n"
+        "- 소제목(##)은 3~4개 사용하고 본문은 정보 전달과 독자가 활용할 수 있는 설명에 집중한다.\n"
+        "- 원문이 충분한 경우 공백 포함 약 1,200~1,600자를 목표로 하며, 사실이 부족하면 분량보다 사실성을 우선한다.\n"
+        "- 정리는 결론으로 작성하고, 원문이 뒷받침하는 경우에만 짧고 자연스러운 CTA를 덧붙인다."
     ),
 }
 
@@ -285,6 +297,14 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
             f"## 채널 규칙 — {req.channel}\n"
             f"{channel_rules}"
         )
+        if req.channel in ("threads", "naver_blog"):
+            output_rules = (
+                "## Output Structure\n"
+                "채널 규칙에 정한 구조와 마무리를 따른다. 공통 홍보 구조나 CTA를 덧붙이지 않는다.\n"
+                "구조 제목(Hook, Value, CTA)을 결과물에 직접 표시하지 않는다.\n\n"
+                f"## 채널 규칙 — {req.channel}\n"
+                f"{channel_rules}"
+            )
     purpose_strategy = _MARKETING_PURPOSE_STRATEGY.get(req.purpose, f"목적에 맞게 작성한다.")
     if has_content_context and req.purpose == "promotion":
         purpose_strategy = (
@@ -294,6 +314,8 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
         )
     elif has_content_context and req.purpose == "brand_awareness":
         purpose_strategy = "원문에 근거한 브랜드 정체성과 핵심 메시지에 집중하고 판매를 강제하지 않는다."
+    if req.channel == "threads" and req.output_format == "default":
+        purpose_strategy += "\n판매 행동을 유도하는 CTA 대신 원문에 근거한 생각을 공유하고 질문으로 마무리한다."
     system_prompt = (
         f"당신은 {engine_name}이다.\n"
         "단순한 글 작성 AI가 아니라 브랜드 전략, 마케팅, 콘텐츠를 동시에 수행하는 "
