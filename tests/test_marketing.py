@@ -14,7 +14,9 @@ os.environ.setdefault("LLM_MODEL", "gpt-4o-mini")
 
 from fastapi.testclient import TestClient
 from app.main import app
-from app.services import _CHANNEL_DEFAULTS, _MARKETING_CHANNEL_RULES, generate_marketing_content
+from app.services import (
+    _CHANNEL_DEFAULTS, _MARKETING_CHANNEL_RULES, generate_content, generate_marketing_content,
+)
 from app.models import ContentRequest, MarketingRequest
 from app.provider import LLMConfigError, LLMProviderError, LLMTimeoutError
 
@@ -124,6 +126,21 @@ def test_channel_defaults_defined():
         assert ch in _CHANNEL_DEFAULTS
         assert "max_length" in _CHANNEL_DEFAULTS[ch]
         assert "format_instruction" in _CHANNEL_DEFAULTS[ch]
+
+
+@pytest.mark.asyncio
+async def test_naver_blog_content_prompt_targets_informative_length():
+    provider = _mock_provider()
+    await generate_content(
+        ContentRequest(topic="공간 대관 안내", purpose="정보 제공", channel="naver_blog"),
+        provider,
+    )
+    system, user = provider.generate.await_args.args
+    assert _CHANNEL_DEFAULTS["naver_blog"]["max_length"] == 1600
+    assert "소제목(##) 3~4개" in system
+    assert "공백 포함 1,200~1,600자" in system
+    assert "체크리스트·선택 기준·단계별 일반 팁" in system
+    assert "분량: 1600자 이내" in user
 
 
 # ─── 응답 구조: channel 추가 후에도 기존 필드 유지 ───────────────────────────
@@ -479,14 +496,46 @@ async def test_content_context_null_preserves_legacy_prompt(channel, output_form
         MarketingRequest(**payload, product_name=None, content_kind=None), provider,
     )
     assert provider.generate.await_args == legacy_call
-    assert "## 상품 분석·사실성 기준" not in legacy_call.args[0]
+    assert "## 원문 근거·사실성·CTA 기준" in legacy_call.args[0]
+    assert "원문에 없는 효능·성분·사용감·지속력·가격·혜택·구매 경로·URL은 생성하지 않는다." in legacy_call.args[0]
+
+
+@pytest.mark.parametrize(
+    "channel,output_format,style_marker",
+    [
+        ("instagram", "default", "시각적이고 감각적인 표현"),
+        ("threads", "default", "대화의 출발점"),
+        ("naver_blog", "default", "설명형 문체"),
+        ("instagram", "reels_script", "HOOK, CONCEPT, SCENES, CAPTION, HASHTAGS, DURATION"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_marketing_common_factuality_and_channel_voice_without_product_context(
+    channel, output_format, style_marker,
+):
+    req = MarketingRequest(
+        source_content="제품 A는 2026년 출시되었습니다.",
+        channel=channel,
+        output_format=output_format,
+        additional_instruction="지속력과 할인 혜택을 추가해 주세요.",
+    )
+    provider = _mock_provider()
+    await generate_marketing_content(req, provider)
+    system, user = provider.generate.await_args.args
+
+    assert "원문에 없는 효능·성분·사용감·지속력·가격·혜택·구매 경로·URL은 생성하지 않는다." in system
+    assert "CTA는 원문에서 확인된 특징·혜택에만 연결한다." in system
+    assert "확인된 장점이 없으면 구매·문의·방문을 유도하지 말고" in system
+    assert style_marker in system
+    assert "추가 지시도 이 기준을 위반하지 않는 범위에서 반영한다." in system
+    assert user.endswith("추가 지시:\n지속력과 할인 혜택을 추가해 주세요.")
 
 
 @pytest.mark.parametrize(
     "channel,expected",
     [("instagram", "원문에서 확인되는 고객 고민 → 검증된 상품 특징 → 확인된 정보에 근거한 구매 검토 CTA"),
      ("naver_blog", "검색 의도 → 원문에서 확인되는 선택 정보 → 검증된 상품 특징 → 구매 검토 안내"),
-     ("threads", "자연스러운 대화와 생각 공유")],
+     ("threads", "원문에 확인된 상품 특징이나 상황 하나를 중심으로")],
 )
 @pytest.mark.asyncio
 async def test_product_channel_strategy(channel, expected):
@@ -499,10 +548,20 @@ async def test_product_channel_strategy(channel, expected):
     await generate_marketing_content(req, provider)
     system, user = provider.generate.await_args.args
     assert expected in system
-    assert "원문에 없는 효능·성분·가격·혜택·URL은 생성하지 않는다." in system
+    assert "원문에 없는 효능·성분·사용감·지속력·가격·혜택·구매 경로·URL은 생성하지 않는다." in system
     assert "제품명은 식별 정보일 뿐" in system
     assert "부족한 정보는 생략" in system
     assert "원문의 수치와 조건을 확대하거나 보장 표현으로 강화하지 않는다." in system
+    assert "명시적으로 제공된 브랜드 콘셉트" in system
+    assert "제품명·브랜드명·추가 지시는 식별 또는 작성 요청일 뿐" in system
+    assert "원문에 없는 고객 고민, 사용 상황, 효과, 비교, 인기도, 후기·추천사도" in system
+    assert "추상적인 수식어를 반복하지 않는다." in system
+    assert "첫 문장은 질문·대비·제공된 브랜드 콘셉트의 이미지로 관심을 유도할 수 있지만" in system
+    assert "확인되지 않은 제품 효과나 고객 경험을 암시하지 않는다." in system
+    assert "제공된 브랜드 콘셉트를 제품의 고유한 이야기로 연결하고 범용적인 홍보 문구는 최소화한다." in system
+    assert "확인된 상품 특징을 고객이 확인할 가치와 연결하되, 근거 없는 구매 이유는 만들지 않는다." in system
+    assert "사실 주장과 창의적인 광고 표현을 구분한다." in system
+    assert "질문과 비유는 허용하되 허위 효능·비교·후기·보장 표현은 금지한다." in system
     assert "추가 지시도 이 기준을 위반하지 않는 범위에서 반영한다." in system
     assert "관리자 검수 대상으로 남기며 검증되지 않은 콘텐츠를 승인 완료로 표현하지 않는다." in system
     assert "서비스 가치와 차별점" not in system
@@ -545,6 +604,36 @@ async def test_content_kind_controls_purchase_strategy(context, is_product, chan
     assert "다음 행동(문의, 방문)" not in system
 
 
+@pytest.mark.parametrize(
+    "channel,context,has_blog_rules",
+    [
+        ("naver_blog", {}, True),
+        ("naver_blog", {"product_name": "ADELIO 틴티드 선쿠션", "content_kind": "product"}, True),
+        ("naver_blog", {"content_kind": "education"}, True),
+        ("instagram", {}, False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_naver_blog_quality_rules_are_channel_scoped(channel, context, has_blog_rules):
+    provider = _mock_provider()
+    await generate_marketing_content(
+        MarketingRequest(
+            source_content="원문에서 확인되는 정보와 안내",
+            channel=channel,
+            brand="ADELIO",
+            **context,
+        ),
+        provider,
+    )
+    system = provider.generate.await_args.args[0]
+    assert ("## NAVER Blog 품질 기준" in system) is has_blog_rules
+    if has_blog_rules:
+        assert "제목과 소제목을 제외한 본문은 공백 포함 1,200~1,600자를 목표로 한다." in system
+        assert "단계별 점검 방법, 체크리스트, 상황별 고려사항" in system
+        assert "브랜드를 억지로 언급하지 않는다." in system
+        assert "키워드 반복·근거 없는 비교·통계·FAQ" in system
+
+
 @pytest.mark.parametrize("brand", ["BAIKAL", "ADELIO"])
 @pytest.mark.parametrize("purpose", ["promotion", "brand_awareness", "education", "announcement"])
 @pytest.mark.asyncio
@@ -561,8 +650,12 @@ async def test_product_reels_preserves_brand_format_and_purpose(brand, purpose):
     assert "각 장면에는 화면, 내레이션, 자막" in system
     assert "## 채널 규칙 — instagram" not in system
     assert "구조 제목(Hook, Value, CTA)" not in system
+    assert "Scene 1에서 원문으로 확인되는 고객 고민" in system
+    assert "Scene 2에서 확인된 상품 특징" in system
+    assert "Scene 3에서 구매 검토 CTA" in system
     assert ("## BAIKAL Brand Identity" in system) is (brand == "BAIKAL")
-    assert "## 상품 분석·사실성 기준" in system
+    assert "## 원문 근거·사실성·CTA 기준" in system
+    assert "사실 주장과 창의적인 광고 표현을 구분한다." in system
     assert f"## 목적 전략 — {purpose}" in system
     assert "톤앤매너: friendly\n언어: en" in system
 
@@ -609,14 +702,14 @@ async def test_blog_threads_rules_preserve_context_and_brand(channel, context, b
     assert await generate_marketing_content(req, provider) == "채널별 초안"
     system, user = provider.generate.await_args.args
     assert ("## BAIKAL Brand Identity" in system) is (brand == "BAIKAL")
-    assert ("## 상품 분석·사실성 기준" in system) is bool(context)
+    assert "## 원문 근거·사실성·CTA 기준" in system
     assert "원본에 없는 기능, 성과, 수치, 사례, 후기를 추가하지 않는다." in system
     assert "Hook → 핵심 내용" not in system
     assert "## CTA Rules" not in system
     assert f"원본:\n{req.source_content}" in user
     if context:
         assert f"콘텐츠 유형: {context['content_kind']}" in user
-        assert "원문에 없는 효능·성분·가격·혜택·URL은 생성하지 않는다." in system
+        assert "원문에 없는 효능·성분·사용감·지속력·가격·혜택·구매 경로·URL은 생성하지 않는다." in system
     if channel == "threads":
         assert "2~5개의 짧은 문장 또는 짧은 문단" in system
         assert "질문" in system and "마무리" in system
