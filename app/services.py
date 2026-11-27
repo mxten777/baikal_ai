@@ -133,9 +133,12 @@ _MARKETING_PURPOSE_STRATEGY: dict[str, str] = {
 _MARKETING_CHANNEL_LENGTH_RULES: dict[str, str] = {
     "instagram": (
         "- 본문은 공백 포함 300~500자를 목표로 한다. 제목·소제목·해시태그는 세지 않고 CTA는 본문에 포함한다.\n"
+        "- 500자를 넘기지 않도록 핵심 주제 하나에 집중하고 서비스 목록을 반복 열거하지 않는다. 근거가 부족하면 300자를 채우려고 반복하거나 사실을 추가하지 않는다.\n"
     ),
     "threads": (
         "- 본문은 공백 포함 200~400자를 목표로 한다. 제목·소제목·해시태그는 세지 않는다.\n"
+        "- 별도로 제목·본문·해시태그·공백·줄바꿈을 포함한 게시 문자열 전체가 500자를 넘지 않도록 한다.\n"
+        "- 원문의 핵심 주제 하나에만 집중한다. 분량을 채우려고 여러 서비스를 열거하거나 확인되지 않은 사실을 추가하지 않는다.\n"
     ),
     "naver_blog": (
         "- 제목·소제목·해시태그를 제외한 본문은 공백 포함 1,500~2,500자를 목표로 한다.\n"
@@ -294,8 +297,10 @@ _MARKETING_CONTENT_CHANNEL_RULES: dict[str, str] = {
 
 _MARKETING_FACTUALITY_RULES = (
     "## 원문 근거·사실성·CTA 기준\n"
-    "- 원문(source_content)에 명시된 사실과 명시적으로 제공된 브랜드 콘셉트만 활용한다. BAIKAL 전용으로 별도 제공된 정체성은 예외다.\n"
+    "- 원문(source_content)에 명시된 사실과 명시적으로 제공된 브랜드 콘셉트만 활용한다. 브랜드명만으로 사업 범위나 브랜드 정체성을 추정하지 않는다.\n"
     "- 제품명·브랜드명·추가 지시는 식별 또는 작성 요청일 뿐 상품 사실이나 브랜드 콘셉트의 근거가 아니다.\n"
+    "- 원문에 없는 서비스 범위·제공 방식·보유·운영·구축 조건을 만들어내지 않는다.\n"
+    "- 일반적인 기대 가치는 해당 기술의 가능성으로만 구분하고, 원문에 없는 특정 기업의 제공 서비스나 실현된 효과로 단정하지 않는다.\n"
     "- 사실 주장은 원문 근거와 대조하며, 원문에 없는 효능·성분·사용감·지속력·가격·혜택·구매 경로·URL은 생성하지 않는다.\n"
     "- 원문에 없는 고객 고민, 사용 상황, 효과, 비교, 인기도, 후기·추천사도 만들어내지 않는다.\n"
     "- 원문에 없는 날짜·장소·인물·직함·인용문·실적·수치·효과·인증·고객 사례를 만들지 않는다.\n"
@@ -336,10 +341,9 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
     brand_identity = (
         "## BAIKAL Brand Identity\n"
         f"Brand: {req.brand}\n"
-        "Category: AI Platform Company\n"
-        "Mission: 모든 기업이 AI를 직접 소유하도록 한다.\n"
-        "Core Message: AI를 구축하는 것이 아니라 AI를 소유하는 시대를 만든다.\n"
-        "Tone: Premium · Professional · Trustworthy · Practical\n\n"
+        "브랜드 정체성과 사업 특성은 원문에서 확인되는 정보만 사용한다.\n"
+        "원본에 없는 브랜드 정보는 추정하지 않고 중립적으로 작성한다.\n"
+        "브랜드명만으로 업종, 미션, 서비스, 실적을 추정하지 않는다.\n\n"
         if is_baikal else
         "## Brand Identity\n"
         + (
@@ -351,18 +355,6 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
             if brand_name else
             "브랜드 정보가 제공되지 않았다. 특정 기업의 정체성·업종·미션을 임의로 적용하지 않는다.\n\n"
         )
-    )
-    brand_positioning = (
-        "- BAIKAL을 단순 AI 솔루션 회사로 표현하지 않는다. 핵심 포지셔닝은 'AI Platform Company'다.\n"
-        "- Private AI / AI Marketing / Business Automation을 단순 나열하지 말고, 원본이 허용하는 범위에서 각각 고객에게 주는 가치로 설명한다.\n"
-        if is_baikal else ""
-    )
-    brand_messages = (
-        "## BAIKAL 핵심 메시지 (적절한 경우에만 활용)\n"
-        "- '기업이 자신의 AI를 활용하고 운영할 수 있는 기반'\n"
-        "- 'BAIKAL — AI Platform Company'\n"
-        "- 모든 콘텐츠에 기계적으로 반복하지 않는다.\n\n"
-        if is_baikal else ""
     )
     if req.output_format == "reels_script":
         output_rules = _MARKETING_REELS_RULES
@@ -426,9 +418,7 @@ async def generate_marketing_content(req: MarketingRequest, provider: OpenAIProv
         "- 과장 광고 금지. 광고 문구보다 정보와 실제 가치 중심으로 작성한다.\n"
         "- 짧고 명확한 문장을 우선한다.\n"
         "- 의미 없는 이모지와 해시태그 남발 금지.\n"
-        f"{brand_positioning}"
         "- '경쟁력 향상', '혁신', 'AI 이점 극대화', '미래를 선도' 등 근거 없는 범용 홍보문구는 사용하지 않는다.\n\n"
-        f"{brand_messages}"
         "## 금지 표현\n"
         "구체적인 근거 없이 다음 표현 사용 금지: "
         "최고, 압도적, 혁신적, 획기적, 완벽, 100%, 무조건, 세계 최초, 국내 최초, 폭발적\n\n"
