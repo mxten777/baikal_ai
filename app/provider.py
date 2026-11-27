@@ -1,4 +1,5 @@
 import logging
+from typing import Optional
 import httpx
 from app.config import get_settings
 
@@ -35,6 +36,7 @@ class OpenAIProvider:
         system_prompt: str,
         user_prompt: str,
         temperature: float = 0.2,
+        max_completion_tokens: Optional[int] = None,
     ) -> str:
         headers = {
             "Authorization": f"Bearer {self._api_key}",
@@ -48,6 +50,8 @@ class OpenAIProvider:
             ],
             "temperature": temperature,
         }
+        if max_completion_tokens is not None:
+            payload["max_completion_tokens"] = max_completion_tokens
         url = f"{self._base_url.rstrip('/')}/chat/completions"
         try:
             async with httpx.AsyncClient(timeout=self._timeout) as client:

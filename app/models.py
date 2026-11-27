@@ -1,7 +1,10 @@
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
-MarketingChannel = Literal["instagram", "threads", "naver_blog"]
+ContentChannel = Literal["instagram", "threads", "naver_blog"]
+MarketingChannel = Literal[
+    "instagram", "threads", "naver_blog", "website", "press_release",
+]
 
 # ─── Request Models ─────────────────────────────────────────────────────────
 
@@ -13,7 +16,7 @@ class ContentRequest(BaseModel):
     keywords: Optional[list[str]] = Field(None, max_length=20)
     max_length: Optional[int] = Field(None, ge=100, le=5000)
     # 채널 지정 시 채널별 프롬프트·기본 길이 적용; 없으면 기존 동작
-    channel: Optional[MarketingChannel] = None
+    channel: Optional[ContentChannel] = None
 
 
 class SummaryRequest(BaseModel):
@@ -95,7 +98,8 @@ class MarketingRequest(BaseModel):
     purpose: str = Field(default="promotion", max_length=200)
     tone: str = Field(default="professional", max_length=200)
     language: str = Field(default="ko", max_length=10)
-    brand: str = Field(default="BAIKAL", max_length=100)
+    brand: str = Field(default="", max_length=100)
+    audience: Optional[str] = Field(None, max_length=200)
     additional_instruction: str = Field(default="", max_length=1000)
 
     @field_validator("product_name", "content_kind")
@@ -107,6 +111,14 @@ class MarketingRequest(BaseModel):
         if not value:
             raise ValueError("product_name과 content_kind는 빈 문자열일 수 없습니다.")
         return value
+
+    @field_validator("audience")
+    @classmethod
+    def normalize_audience(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
 
     @model_validator(mode="after")
     def validate_output_format(self) -> "MarketingRequest":
