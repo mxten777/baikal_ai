@@ -795,6 +795,108 @@ def test_step7b_six_channels_use_verified_context_and_return_usage(channel, mark
     provider.generate_with_usage.assert_awaited_once()
 
 
+def _assert_step7f_prompt(system, channel):
+    assert "공식 브랜드 메시지와 마케팅 운영 지침을 구분" in system
+    assert "제3자의 사용 후기나 평가처럼 표현하지 않는다" in system
+    assert "일부 성분을 전성분 목록으로 표현하지 않는다" in system
+    assert "성분만으로 제품의 효능·기능·특징을 추론하거나 확대 해석하지 않는다" in system
+    assert "옵션 선택 가능 여부와 실제 구매 가능 여부는 다르다" in system
+    assert "가격·재고·품절·판매 상태를 추정하지 않는다" in system
+    assert "확인된 공식 URL은 해당 채널과 목적에 맞게 그대로 활용" in system
+    assert "제공된 업종·대상 고객과 마케팅 목적에 맞게" in system
+    if channel == "threads":
+        assert "불필요한 공식 자료 인용형 표현은 쓰지 않는다" in system
+    elif channel == "naver_blog":
+        assert "'SEO 제목', '도입', '정리' 등 편집용 구조 표시는 쓰지 않는다" in system
+        assert "공식 상세 페이지 URL이 있으면 게시용 본문에 그대로 포함" in system
+    elif channel == "reels":
+        assert "화면, 내레이션, 자막을 각각 빠짐없이" in system
+        assert "촬영할 화면을 구체적으로 설명" in system
+        assert "각 장면 시간 안에 자연스럽게 말할 수 있는" in system
+        assert "각 장면 시간의 합계를 DURATION과 일치" in system
+        assert "기능성 정보와 일반 제품 특징을 구분" in system
+
+
+@pytest.mark.parametrize("channel", ["instagram", "threads", "naver_blog", "reels", "website", "press_release"])
+@pytest.mark.parametrize(
+    "brand,kind,facts",
+    [
+        ("ADELIO", "cosmetic", {"ingredients": "성분 A", "options": "옵션 선택 가능"}),
+        ("BAIKAL", "solution", {"functions": "정보 안내"}),
+        ("어르신 지혜은행", "public_service", {"participation_info": "참여 정보"}),
+    ],
+)
+def test_step7f_structured_brand_channels_preserve_contract(channel, brand, kind, facts):
+    payload = {
+        "source_type": "brand_product", "brand": {"id": "b", "name_ko": brand},
+        "product_service": {
+            "id": "p", "name": "대상", "kind": kind, "verified_on": "2026-01-01",
+            "official_sources": "https://example.com/product", "official_information": facts,
+        },
+        "channel": channel, "purpose": "product_introduction",
+    }
+    provider = _mock_provider()
+    provider.generate_with_usage = AsyncMock(return_value=GenerationResult("검토할 결과", 20, 30, 50))
+    with patch("app.main.get_provider", return_value=provider):
+        response = client.post(MARKETING_URL, json=payload, headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json() == {
+        "success": True, "content": "검토할 결과", "channel": channel,
+        "metadata": {"brand": brand, "language": "ko"},
+        "usage": {"prompt_tokens": 20, "completion_tokens": 30, "total_tokens": 50},
+    }
+    system, user = provider.generate_with_usage.await_args.args
+    _assert_step7f_prompt(system, channel)
+    assert "https://example.com/product" in user
+    assert "ADELIO" not in system and "어르신 지혜은행" not in system
+    provider.generate_with_usage.assert_awaited_once()
+    provider.generate.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "channel,output_format",
+    [("instagram", "default"), ("threads", "default"),
+     ("naver_blog", "default"), ("instagram", "reels_script")],
+)
+@pytest.mark.parametrize("with_product", [False, True])
+def test_step7f_direct_input_channels_preserve_contract(channel, output_format, with_product):
+    payload = {
+        "source_content": "공식 정보: 특징 A. 상세 https://example.com/product",
+        "channel": channel, "output_format": output_format, "brand": "브랜드",
+    }
+    if with_product:
+        payload.update(product_name="제품", content_kind="product")
+    provider = _mock_provider("검토할 결과")
+    with patch("app.main.get_provider", return_value=provider):
+        response = client.post(MARKETING_URL, json=payload, headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json() == {
+        "success": True, "content": "검토할 결과", "channel": channel,
+        "metadata": {"brand": "브랜드", "language": "ko"},
+    }
+    system, user = provider.generate.await_args.args
+    _assert_step7f_prompt(system, "reels" if output_format == "reels_script" else channel)
+    assert "https://example.com/product" in user
+    provider.generate.assert_awaited_once()
+
+
+def test_step7f_brand_only_without_verified_url_does_not_invent_one():
+    payload = {
+        "source_type": "brand_product", "brand": {"id": "b", "name_ko": "브랜드"},
+        "channel": "naver_blog",
+    }
+    provider = _mock_provider()
+    provider.generate_with_usage = AsyncMock(return_value=GenerationResult("결과", 1, 2, 3))
+    with patch("app.main.get_provider", return_value=provider):
+        response = client.post(MARKETING_URL, json=payload, headers=HEADERS)
+    assert response.status_code == 200
+    system, user = provider.generate_with_usage.await_args.args
+    _assert_step7f_prompt(system, "naver_blog")
+    assert "없으면 링크를 만들지 않는다" in system
+    assert "https://" not in user
+    provider.generate_with_usage.assert_awaited_once()
+
+
 def test_step7b_brand_only_and_new_brand_need_no_product_or_sources():
     payload = {
         "source_type": "brand_product", "brand": {"id": "new", "name_en": "New Brand"},
