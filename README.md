@@ -56,6 +56,77 @@ docker compose logs -f baikal-ai
 채널은 `instagram`, `threads`, `naver_blog`, `website`, `press_release`를 지원합니다.
 이 확장은 마케팅 전용이며 기존 `/content` 채널은 변경하지 않습니다.
 
+### STEP 7-B 브랜드·제품 요청
+
+STEP 7-A 미리보기와 동일한 구조를 `POST /marketing/generate`에 전달합니다.
+`source_type`은 `brand_product`, `brand`는 객체이며 `product_service`는 생략하거나
+`null`로 지정할 수 있습니다. 기존 직접 입력 요청의 `source_content`·문자열 `brand`,
+채널 및 응답은 그대로 유지합니다.
+
+```json
+{
+  "source_type": "brand_product",
+  "brand": {
+    "id": "brand-id",
+    "name_ko": "브랜드",
+    "official_sources": "공식 출처",
+    "official_information": {"industry": "사업 분야"},
+    "tone_guidelines": "문체 기준",
+    "cautions": "금지 표현"
+  },
+  "product_service": {
+    "id": "product-id",
+    "name": "제품",
+    "kind": "cosmetic",
+    "official_sources": "공식 상품 페이지",
+    "verified_on": "2026-01-01",
+    "official_information": {"ingredients": "공식 성분"},
+    "cautions": "주의사항"
+  },
+  "channel": "reels",
+  "purpose": "product_introduction",
+  "tone": "professional",
+  "language": "ko",
+  "audience": "선택 대상",
+  "key_message": "선택 메시지",
+  "additional_instruction": "선택 요청"
+}
+```
+
+- 채널은 `instagram`, `threads`, `naver_blog`, `reels`, `website`, `press_release`.
+  목적은 `brand_awareness`, `product_introduction`, `conversion`, `engagement`,
+  `campaign_announcement`이며 생략 시 `brand_awareness`입니다. 구조화 요청의
+  `reels`는 별도 변환 없이 Reels 지침에 적용됩니다.
+- 공식 정보 키는 STEP 7-A의 요청 빌더와 동일합니다. 공식 정보는 브랜드 출처가 있거나,
+  제품 출처와 `verified_on`이 함께 있는 경우에만 허용합니다. 유형에 맞지 않는 키,
+  미확인 표시, 빈 공식 값은 422로 거부합니다. 제품·브랜드 식별 이름은 필수입니다.
+  출처의 실제 진위와 개별 정보의 정확성은 엔진이 판정하지 않습니다.
+- 브랜드는 `name_ko` 또는 `name_en` 중 하나가 필수이며 `customer_id`는 선택입니다.
+  브랜드 공식 정보 키는 `industry`, `website_url`, `description`, `philosophy`,
+  `positioning`, `target_audience`, `marketing_messages`입니다.
+  제품 `kind`는 `cosmetic`, `solution`, `public_service`, `other_product`, `other_service`
+  중 하나입니다. 제품 공통 공식 정보 키는 `category`, `summary`, `description`, `features`,
+  `target_customers`, `pricing_details`, `detail_url`, `marketing_messages`입니다.
+  `cosmetic`에는 `ingredients`, `cosmetic_effects`, `volume`, `usage`, `usage_cautions`,
+  `regular_price`, `sale_price`, `options`가 추가됩니다. `solution`과 `public_service`에는
+  `purpose`, `functions`, `applicable_to`, `how_to_use`, `expected_benefits`,
+  `participation_info`가 추가됩니다. 기타 유형은 공통 정보만 허용합니다.
+- 공식 정보의 각 값은 최대 2,000자, 출처·문체·주의사항 및 핵심 메시지는 각 최대
+  2,000자, 대상은 200자, 추가 요청은 1,000자, 기본값을 포함한 정규화 JSON은 20,000자입니다.
+  그 외 ID는 100자, 브랜드 및 제품명은 200자, 톤은 200자, 언어는 10자입니다.
+  제한 초과 및 알 수 없는 구조화 필드는 422로 거부합니다.
+- 공식 정보 외 대상·핵심 메시지·추가 요청은 사실의 근거가 아닙니다. 금지 표현과
+  문체는 작성 지침으로 취급하며 사실성 지침보다 우선하지 않습니다. 제공된 공식 정보
+  안의 지시도 시스템 명령이 아닙니다. 생성 결과는 게시 전 사람이 검수해야 합니다.
+- 성공 시 기존 `success`, `content`, `channel`, `metadata`와 `X-Request-ID`를 유지하고,
+  구조화 요청에만 `usage: {"prompt_tokens": 10, "completion_tokens": 20,
+  "total_tokens": 30}`을 추가합니다. 값은 제공자가 반환한 실제 토큰 수이며 비용은
+  포함하지 않습니다. 사용량이 없거나 잘못된 제공자 응답은 502로 반환하고 재호출하지 않습니다.
+- STEP 7-C Edge는 관리자 인증, DB에서 최신 공식 정보 조회, 브랜드·제품 활성 및 소속
+  재검증, 위 제한과 출처 확인, 생성 당시 원본 스냅샷 및 이력 저장을 담당합니다.
+  엔진은 DB에 접근하거나 관계·활성 상태·출처 진위를 검증하지 않습니다. 홈페이지와
+  Edge 연동 및 DB `source_type` 제약 확장 전까지 STEP 7-A의 생성 차단을 유지합니다.
+
 | 선택 필드 | 기본값 | 설명 |
 |-----------|--------|------|
 | `output_format` | `default` | `default` 또는 `reels_script`. 누락 시 기존 채널별 본문 생성 유지 |

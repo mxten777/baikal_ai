@@ -1,4 +1,5 @@
 import logging
+from dataclasses import dataclass
 from typing import Optional
 import httpx
 from app.config import get_settings
@@ -21,6 +22,14 @@ class LLMProviderError(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class GenerationResult:
+    content: str
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+
+
 class OpenAIProvider:
     def __init__(self):
         settings = get_settings()
@@ -31,13 +40,13 @@ class OpenAIProvider:
         self._base_url = settings.LLM_BASE_URL or "https://api.openai.com/v1"
         self._timeout = settings.LLM_TIMEOUT
 
-    async def generate(
+    async def _request(
         self,
         system_prompt: str,
         user_prompt: str,
         temperature: float = 0.2,
         max_completion_tokens: Optional[int] = None,
-    ) -> str:
+    ) -> dict:
         headers = {
             "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
@@ -57,8 +66,7 @@ class OpenAIProvider:
             async with httpx.AsyncClient(timeout=self._timeout) as client:
                 response = await client.post(url, headers=headers, json=payload)
                 response.raise_for_status()
-                data = response.json()
-                return data["choices"][0]["message"]["content"]
+                return response.json()
         except httpx.TimeoutException:
             logger.warning("LLM 요청 타임아웃")
             raise LLMTimeoutError("LLM 응답 시간이 초과되었습니다.")
@@ -68,6 +76,39 @@ class OpenAIProvider:
         except Exception as e:
             logger.warning(f"LLM 호출 오류: {type(e).__name__}")
             raise LLMProviderError("LLM API 호출 중 오류가 발생했습니다.")
+
+    async def generate(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.2,
+        max_completion_tokens: Optional[int] = None,
+    ) -> str:
+        data = await self._request(system_prompt, user_prompt, temperature, max_completion_tokens)
+        try:
+            return data["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as e:
+            logger.warning("LLM 응답 형식 오류: %s", type(e).__name__)
+            raise LLMProviderError("LLM API 호출 중 오류가 발생했습니다.") from e
+
+    async def generate_with_usage(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.2,
+        max_completion_tokens: Optional[int] = None,
+    ) -> GenerationResult:
+        data = await self._request(system_prompt, user_prompt, temperature, max_completion_tokens)
+        try:
+            content = data["choices"][0]["message"]["content"]
+            usage = data["usage"]
+            tokens = (usage["prompt_tokens"], usage["completion_tokens"], usage["total_tokens"])
+            if not isinstance(content, str) or any(type(value) is not int or value < 0 for value in tokens):
+                raise ValueError("Invalid content or usage")
+            return GenerationResult(content, *tokens)
+        except (KeyError, IndexError, TypeError, ValueError) as e:
+            logger.warning("LLM 응답 또는 사용량 형식 오류: %s", type(e).__name__)
+            raise LLMProviderError("LLM API 응답 또는 사용량 형식이 올바르지 않습니다.") from e
 
     @property
     def model_name(self) -> str:

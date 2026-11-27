@@ -11,10 +11,13 @@ from app.config import get_settings
 from app.auth import verify_api_key
 from app.models import (
     ContentRequest, SummaryRequest, ClassifyRequest, InquiryRequest,
-    SuccessResponse, ErrorResponse, MetaInfo, MarketingRequest,
+    SuccessResponse, ErrorResponse, MetaInfo, MarketingRequest, BrandProductMarketingRequest,
 )
 from app.provider import get_provider, LLMConfigError, LLMTimeoutError, LLMProviderError
-from app.services import generate_content, summarize_text, classify_text, analyze_inquiry, generate_marketing_content
+from app.services import (
+    generate_content, summarize_text, classify_text, analyze_inquiry,
+    generate_marketing_content, generate_brand_product_content,
+)
 
 # ─── Context Var ─────────────────────────────────────────────────────────────
 _request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
@@ -231,19 +234,34 @@ async def inquiry(req: InquiryRequest, request: Request, _: str = Depends(verify
 
 # ─── Marketing ───────────────────────────────────────────────────────────────
 @app.post("/marketing/generate")
-async def marketing_generate(req: MarketingRequest, request: Request, _: str = Depends(verify_api_key)):
+async def marketing_generate(
+    req: MarketingRequest | BrandProductMarketingRequest, request: Request, _: str = Depends(verify_api_key),
+):
     try:
         provider = get_provider()
         request.state.provider = provider.provider_name
         request.state.model = provider.model_name
-        content = await generate_marketing_content(req, provider)
+        if isinstance(req, BrandProductMarketingRequest):
+            generated = await generate_brand_product_content(req, provider)
+            content = generated.content
+            brand = req.brand.name_ko or req.brand.name_en or ""
+            usage = {
+                "prompt_tokens": generated.prompt_tokens,
+                "completion_tokens": generated.completion_tokens,
+                "total_tokens": generated.total_tokens,
+            }
+        else:
+            content = await generate_marketing_content(req, provider)
+            brand = req.brand
+            usage = None
         request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
         return JSONResponse(
             content={
                 "success": True,
                 "content": content,
                 "channel": req.channel,
-                "metadata": {"brand": req.brand, "language": req.language},
+                "metadata": {"brand": brand, "language": req.language},
+                **({"usage": usage} if usage is not None else {}),
             },
             headers={"X-Request-ID": request_id},
         )
